@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - integration/monitoring-recovery-ci
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.0
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+      - name: Initialize without backend
+        working-directory: terraform/environments/homelab
+        run: terraform init -backend=false -input=false
+      - name: Validate configuration
+        working-directory: terraform/environments/homelab
+        run: terraform validate -no-color
+
+  ansible:
+    name: Ansible checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Ansible
+        run: python -m pip install ansible-core
+      - name: Install pinned collections
+        run: ansible-galaxy collection install -r requirements.yml -p .ansible/collections
+      - name: Validate inventory
+        run: ansible-inventory --graph
+      - name: Check playbook syntax
+        run: |
+          for playbook in playbooks/*.yml; do
+            if ! ansible-playbook "$playbook" --syntax-check; then
+              echo "::error file=ansible/$playbook::Syntax check failed. Review the playbook and its referenced roles or variables."
+              exit 1
+            fi
+          done
+
+  trivy:
+    name: Trivy security scans
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan Terraform configuration
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: terraform
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          skip-dirs: terraform/.terraform
+          skip-files: "**/*.tfstate*,**/*.tfvars"
+      - name: Scan dependency lockfiles
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          skip-dirs: ".git,.terraform,.ansible,.tmp,restore-*,restored-*"
+          skip-files: "**/*.tfstate*,**/*.tfplan*,**/*.tfvars,**/.env*,**/*secrets*.yml,**/*.key,**/*.pem,**/*.crt,**/*.p12,**/*.pfx"
+      - name: Report scan guidance
+        if: failure()
+        run: |
+          echo "::error::A Trivy scan found a high or critical issue, or could not complete. Review the scan output, update the affected configuration or pinned dependency, and rerun CI."
