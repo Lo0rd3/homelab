@@ -191,12 +191,25 @@ In Grafana:
 
 ```bash
 sudo ls -l /etc/monitoring/secrets/grafana_admin_password
+sudo stat -c '%U:%G %a %n' /etc/monitoring/secrets/grafana_admin_password
 docker compose --env-file monitoring.env -f compose.yml exec grafana \
   sh -c 'test -r /etc/monitoring/secrets/grafana_admin_password'
+docker compose --env-file monitoring.env -f compose.yml exec grafana \
+  sh -c 'test -r /var/lib/grafana && test -w /var/lib/grafana'
+docker compose --env-file monitoring.env -f compose.yml exec grafana \
+  sh -c 'find /var/lib/grafana -maxdepth 2 -type f -print'
 ls -l /opt/monitoring/config/prometheus
 ls -l /opt/monitoring/config/alertmanager
 ls -l /opt/monitoring/config/grafana/provisioning
 ```
+
+The password file must be owned by `root:472` with mode `640`. The Grafana
+container must pass the read check for the mounted password and its data
+directory. For an existing deployment, confirm the expected dashboards and
+datasource load in Grafana after the health endpoint returns HTTP 200. A fresh
+deployment requires a separate apply and health check; a syntax check does not
+prove it works. Do not claim fresh deployment or existing data acceptance until
+these checks pass on `monitoring-01`.
 
 ## 9. Backup and restore scope
 
