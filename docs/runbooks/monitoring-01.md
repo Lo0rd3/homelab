@@ -130,6 +130,8 @@ metrics.
 In Prometheus:
 - check that the managed homelab targets I expect today are up
 - check that rules are loaded
+- check that the Proxmox node (`192.168.1.1:9100`) and AdGuard guest
+  (`192.168.1.252:9100`) are intentional `node_exporter` targets
 - check that `backup-01` (`192.168.1.4:9100`) is up under the `node_exporter`
   job
 - check that `monitoring-01` (`192.168.1.87:9100`) is up under the
@@ -138,7 +140,12 @@ In Prometheus:
   `homelab_backup_last_failure_timestamp_seconds` to confirm that backup status
   metrics carry a `target` label
 
-If I still have extra static scrape targets configured outside the current tracked inventory, I should treat those separately and not confuse them with a monitoring stack deployment failure.
+The tracked extra `node_exporter` targets are backup-01
+(`192.168.1.4:9100`), Proxmox (`192.168.1.1:9100`), tailscale-01
+(`192.168.1.2:9100`), proxy-01 (`192.168.1.3:9100`), vaultwarden-01
+(`192.168.1.5:9100`), the managed replacement (`192.168.1.251:9100`), and
+AdGuard (`192.168.1.252:9100`). The replacement remains expected-down until it
+is provisioned. The obsolete `192.168.1.51:9100` address is not a target.
 
 ### Validate rendered Prometheus configuration and rules
 
