@@ -126,6 +126,26 @@ address. cAdvisor runs without privileged mode or `/dev/kmsg`; its read-only
 mounts and Docker socket are limited to the host data needed for container
 metrics.
 
+### Access Grafana from an operator workstation
+
+Grafana listens on the VM's loopback address, so use an SSH tunnel instead of
+opening port `3000` on the LAN:
+
+```bash
+ssh -N -L 3000:127.0.0.1:3000 debian@192.168.1.87
+```
+
+Keep the SSH session open and browse to `http://localhost:3000`. Sign in as
+`admin` with the password stored on `monitoring-01` at
+`/etc/monitoring/secrets/grafana_admin_password`. If local port `3000` is
+already in use, forward local port `3001` instead:
+
+```bash
+ssh -N -L 3001:127.0.0.1:3000 debian@192.168.1.87
+```
+
+Then browse to `http://localhost:3001`.
+
 ### Check Prometheus and Grafana
 
 In Prometheus:
@@ -204,7 +224,7 @@ ls -l /opt/monitoring/config/alertmanager
 ls -l /opt/monitoring/config/grafana/provisioning
 ```
 
-The password file must be owned by `root:472` with mode `640`. The Grafana
+The password file must be owned by `root:0` with mode `640`. The Grafana
 container must pass the read check for the mounted password and its data
 directory. For an existing deployment, confirm the expected dashboards and
 datasource load in Grafana after the health endpoint returns HTTP 200. A fresh
