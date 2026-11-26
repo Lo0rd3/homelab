@@ -40,7 +40,7 @@
     dest: "{{ monitoring_grafana_admin_password_file }}"
     content: "{{ monitoring_grafana_admin_password }}\n"
     owner: root
-    group: root
+    group: "{{ monitoring_grafana_container_gid }}"
     mode: '0640'
   when:
     - monitoring_stack_enabled
@@ -72,7 +72,7 @@
     path: "{{ monitoring_grafana_admin_password_file }}"
     state: file
     owner: root
-    group: root
+    group: "{{ monitoring_grafana_container_gid }}"
     mode: '0640'
   when: monitoring_stack_enabled and monitoring_grafana_admin_password_file_stat.stat.exists
 
