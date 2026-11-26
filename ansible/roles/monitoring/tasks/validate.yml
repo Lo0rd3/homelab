@@ -67,6 +67,33 @@
       enabled: "{{ monitoring_cadvisor_enabled | default(true) | bool }}"
   when: item.enabled | bool
 
+- name: Check Grafana runtime access
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --env-file
+      - "{{ monitoring_compose_env_file_name }}"
+      - -f
+      - "{{ monitoring_compose_file_name }}"
+      - exec
+      - -T
+      - grafana
+      - sh
+      - -c
+      - >-
+        test -r {{ monitoring_grafana_admin_password_file }}
+        && test -r /var/lib/grafana
+        && test -w /var/lib/grafana
+  args:
+    chdir: "{{ monitoring_compose_project_src }}"
+  register: monitoring_grafana_access_check
+  changed_when: false
+  retries: 10
+  delay: 5
+  until: monitoring_grafana_access_check.rc == 0
+  when: monitoring_grafana_enabled | default(true) | bool
+
 - name: Verify monitoring HTTP endpoints
   ansible.builtin.uri:
     url: "{{ item.url }}"

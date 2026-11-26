@@ -37,7 +37,8 @@ keys, or password hashes.
 
 If the secret file already exists on the host, I do not need to pass the password again.
 The monitoring role keeps the file owned by root with mode `0640` and sets its
-group to Grafana's container GID, `472`. The secrets directory is root-owned
+group to Grafana's container GID, `0`. The Grafana image runs as UID `472` and
+GID `0`. The secrets directory is root-owned
 with that group and mode `0750`, so Grafana can traverse the directory and read
 the password without granting access to other users. Override
 `monitoring_grafana_container_gid` if the configured Grafana image uses another

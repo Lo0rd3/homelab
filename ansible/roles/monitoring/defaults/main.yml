@@ -27,7 +27,7 @@ monitoring_grafana_provisioning_path: "{{ monitoring_config_root }}/grafana/prov
 monitoring_grafana_dashboards_host_path: "{{ monitoring_config_root }}/grafana/dashboards"
 monitoring_grafana_data_path: "{{ monitoring_data_root }}/grafana"
 monitoring_grafana_admin_password_file: "{{ monitoring_runtime_secrets_root }}/grafana_admin_password"
-monitoring_grafana_container_gid: "472"
+monitoring_grafana_container_gid: "0"
 
 monitoring_restart_policy: unless-stopped
 monitoring_grafana_admin_user: admin
