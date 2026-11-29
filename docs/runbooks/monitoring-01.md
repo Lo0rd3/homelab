@@ -36,6 +36,13 @@ an untracked external secret at runtime. Never commit credentials, private
 keys, or password hashes.
 
 If the secret file already exists on the host, I do not need to pass the password again.
+The monitoring role keeps the file owned by root with mode `0640` and sets its
+group to Grafana's container GID, `0`. The Grafana image runs as UID `472` and
+GID `0`. The secrets directory is root-owned
+with that group and mode `0750`, so Grafana can traverse the directory and read
+the password without granting access to other users. Override
+`monitoring_grafana_container_gid` if the configured Grafana image uses another
+runtime GID.
 
 ## 4. Terraform checks
 
@@ -119,11 +126,33 @@ address. cAdvisor runs without privileged mode or `/dev/kmsg`; its read-only
 mounts and Docker socket are limited to the host data needed for container
 metrics.
 
+### Access Grafana from an operator workstation
+
+Grafana listens on the VM's loopback address, so use an SSH tunnel instead of
+opening port `3000` on the LAN:
+
+```bash
+ssh -N -L 3000:127.0.0.1:3000 debian@192.168.1.87
+```
+
+Keep the SSH session open and browse to `http://localhost:3000`. Sign in as
+`admin` with the password stored on `monitoring-01` at
+`/etc/monitoring/secrets/grafana_admin_password`. If local port `3000` is
+already in use, forward local port `3001` instead:
+
+```bash
+ssh -N -L 3001:127.0.0.1:3000 debian@192.168.1.87
+```
+
+Then browse to `http://localhost:3001`.
+
 ### Check Prometheus and Grafana
 
 In Prometheus:
 - check that the managed homelab targets I expect today are up
 - check that rules are loaded
+- check that the Proxmox node (`192.168.1.1:9100`) and AdGuard guest
+  (`192.168.1.252:9100`) are intentional `node_exporter` targets
 - check that `backup-01` (`192.168.1.4:9100`) is up under the `node_exporter`
   job
 - check that `monitoring-01` (`192.168.1.87:9100`) is up under the
@@ -132,7 +161,12 @@ In Prometheus:
   `homelab_backup_last_failure_timestamp_seconds` to confirm that backup status
   metrics carry a `target` label
 
-If I still have extra static scrape targets configured outside the current tracked inventory, I should treat those separately and not confuse them with a monitoring stack deployment failure.
+The tracked extra `node_exporter` targets are backup-01
+(`192.168.1.4:9100`), Proxmox (`192.168.1.1:9100`), tailscale-01
+(`192.168.1.2:9100`), proxy-01 (`192.168.1.3:9100`), vaultwarden-01
+(`192.168.1.5:9100`), the managed replacement (`192.168.1.251:9100`), and
+AdGuard (`192.168.1.252:9100`). The replacement remains expected-down until it
+is provisioned. The obsolete `192.168.1.51:9100` address is not a target.
 
 ### Validate rendered Prometheus configuration and rules
 
@@ -178,10 +212,25 @@ In Grafana:
 
 ```bash
 sudo ls -l /etc/monitoring/secrets/grafana_admin_password
+sudo stat -c '%U:%G %a %n' /etc/monitoring/secrets/grafana_admin_password
+docker compose --env-file monitoring.env -f compose.yml exec grafana \
+  sh -c 'test -r /etc/monitoring/secrets/grafana_admin_password'
+docker compose --env-file monitoring.env -f compose.yml exec grafana \
+  sh -c 'test -r /var/lib/grafana && test -w /var/lib/grafana'
+docker compose --env-file monitoring.env -f compose.yml exec grafana \
+  sh -c 'find /var/lib/grafana -maxdepth 2 -type f -print'
 ls -l /opt/monitoring/config/prometheus
 ls -l /opt/monitoring/config/alertmanager
 ls -l /opt/monitoring/config/grafana/provisioning
 ```
+
+The password file must be owned by `root:0` with mode `640`. The Grafana
+container must pass the read check for the mounted password and its data
+directory. For an existing deployment, confirm the expected dashboards and
+datasource load in Grafana after the health endpoint returns HTTP 200. A fresh
+deployment requires a separate apply and health check; a syntax check does not
+prove it works. Do not claim fresh deployment or existing data acceptance until
+these checks pass on `monitoring-01`.
 
 ## 9. Backup and restore scope
 

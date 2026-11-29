@@ -22,6 +22,13 @@ terraform fmt -check
 terraform validate
 ```
 
+Pull requests run these checks in GitHub Actions. CI also checks the Ansible
+inventory and playbook syntax, then scans Terraform configuration and the
+tracked Terraform and Ansible dependency declarations with Trivy. High and
+critical Trivy findings fail the workflow. The scans do not initialize a
+Terraform backend or read local state, secrets, temporary files, or restored
+service data.
+
 If I am making real infra changes:
 
 ```bash

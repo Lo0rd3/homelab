@@ -40,7 +40,7 @@
     dest: "{{ monitoring_grafana_admin_password_file }}"
     content: "{{ monitoring_grafana_admin_password }}\n"
     owner: root
-    group: root
+    group: "{{ monitoring_grafana_container_gid }}"
     mode: '0640'
   when:
     - monitoring_stack_enabled
@@ -49,6 +49,7 @@
     - monitoring_grafana_admin_password is not none
     - monitoring_grafana_admin_password | string | length > 0
   no_log: true
+  notify: Restart monitoring stack
 
 - name: Verify Grafana admin password file exists
   ansible.builtin.stat:
@@ -72,9 +73,10 @@
     path: "{{ monitoring_grafana_admin_password_file }}"
     state: file
     owner: root
-    group: root
+    group: "{{ monitoring_grafana_container_gid }}"
     mode: '0640'
   when: monitoring_stack_enabled and monitoring_grafana_admin_password_file_stat.stat.exists
+  notify: Restart monitoring stack
 
 - name: Ensure monitoring stack directories exist
   ansible.builtin.file:
@@ -122,6 +124,9 @@
     wait: "{{ monitoring_compose_wait | bool }}"
     wait_timeout: "{{ monitoring_compose_wait_timeout | int }}"
   when: monitoring_stack_enabled and monitoring_compose_deploy
+
+- name: Apply monitoring restarts before validation
+  ansible.builtin.meta: flush_handlers
 
 - name: Run monitoring validation checks
   ansible.builtin.include_tasks: validate.yml
