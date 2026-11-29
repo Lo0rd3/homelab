@@ -52,8 +52,8 @@ jobs:
               exit 1
             fi
           done
-      - name: Validate rendered Prometheus configuration
-        run: python -m unittest tests.test_monitoring_rendered_config
+      - name: Run repository tests
+        run: python -m unittest discover -s tests -v
 
   trivy:
     name: Trivy security scans
@@ -61,7 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Scan Terraform configuration
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: config
           scan-ref: terraform
@@ -70,7 +70,7 @@ jobs:
           skip-dirs: terraform/.terraform
           skip-files: "**/*.tfstate*,**/*.tfvars"
       - name: Scan dependency lockfiles
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
