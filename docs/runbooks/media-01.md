@@ -27,6 +27,7 @@ proxy has no public address in Tracked configuration. The six administration
 routes require both Nginx basic authentication and each application's login.
 The Guest firewall drops direct requests to published service ports unless they
 come from the proxy. Its systemd unit installs these rules before Docker starts.
+Docker network traffic remains allowed for required service communication.
 
 Do not create public DNS records, router port forwards, or public proxy routes
 for these names. Tailscale clients reach the same private proxy through the
@@ -181,8 +182,10 @@ create the matching language profile. Leave subtitle providers unconfigured.
 Prowlarr, SABnzbd, and qBittorrent start without accounts, indexers, trackers,
 providers, sources, or credentials. Add settings only after authorization, in
 each application's interface.
-For Sonarr, Radarr, Prowlarr, and Bazarr, enable or retain application
-authentication. Use each application's login after Nginx basic authentication.
+Enable application authentication for Sonarr, Radarr, Prowlarr, Bazarr,
+SABnzbd, and qBittorrent. Use each application's login after Nginx basic
+authentication. Set unique passwords in each application. Do not rely on the
+Nginx password as the application's password.
 
 1. Open `https://jellyfin.idios` and complete the Jellyfin setup wizard. Create
    the normal Jellyfin administrator and configure libraries at `/media/movies`
@@ -235,11 +238,16 @@ On a remote Tailscale client, disconnect from the home LAN and verify:
 ```bash
 nslookup jellyfin.idios
 nslookup requests.idios
+nslookup sonarr.idios
+nslookup sabnzbd.idios
+nslookup qbittorrent.idios
 curl -I https://jellyfin.idios
 curl -I https://requests.idios
+curl -I https://sabnzbd.idios
+curl -I https://qbittorrent.idios
 ```
 
-Both names must resolve to `192.168.1.3`. If resolution works but HTTPS trust
+All listed names must resolve to `192.168.1.3`. If resolution works but HTTPS trust
 fails, install the same public local certificate authority used by LAN clients.
 
 ## Automated backup
@@ -272,12 +280,16 @@ configuration directories. Use `sqlite` mode for one live SQLite
 database or `sqlite_directory` for a directory that contains only SQLite
 databases. Both modes use SQLite's online backup command. File and directory
 modes are available for configuration and non-database request-history
-formats. The request-history source includes Seerr's database.
+formats. The request-history source includes Seerr's database. Record monitored
+series and films as Operator-managed data before a Rebuild.
 
 The exporter rejects `/etc/media/secrets.env`, `/srv/media`,
 `/var/lib/media/jellyfin/cache`, and any path below them as a source. The
-Service backup therefore contains no runtime secrets, replaceable media files,
-or Jellyfin cache files. Supply runtime secrets separately after a Rebuild.
+Service backup therefore contains no separately supplied runtime API secrets,
+replaceable media files, or Jellyfin cache files. Application login and
+integration credentials stored inside application configuration are included
+in the encrypted Service backup. Supply `/etc/media/secrets.env` separately
+after a Rebuild.
 
 ## Retention review and activation
 
@@ -342,10 +354,11 @@ Before a Restore:
    process. Do not copy it from a snapshot.
 3. Identify the intended Restic snapshot and confirm that the replacement
    Guest has enough system-disk space for the restored configuration and data.
-4. Stop Jellyfin and Seerr:
+4. Stop both Media Service Compose projects:
 
    ```bash
    sudo docker compose -f /opt/compose/media/compose.yml -p media stop
+   sudo docker compose -f /opt/compose/media-library/compose.yml -p media-library stop
    ```
 
 Complete the external credential handoff in Part 1, Step 3 of
@@ -386,6 +399,7 @@ Start the Media Service:
 
 ```bash
 sudo docker compose -f /opt/compose/media/compose.yml -p media up -d
+sudo docker compose -f /opt/compose/media-library/compose.yml -p media-library up -d
 curl -fsS http://192.168.1.6:8096/health
 curl -fsS http://192.168.1.6:5055/api/v1/settings/public >/dev/null
 ```
@@ -398,7 +412,7 @@ remain on, or be reacquired onto, the media disk.
 Node exporter listens on port `9100`, and cAdvisor listens on
 `192.168.1.6:8080` for Prometheus on `monitoring-01`. Do not expose either
 metric endpoint outside the homelab LAN. cAdvisor starts as a separate Compose
-project at `/opt/compose/cadvisor`; it does not start any Media Service.
+project at `/opt/compose/cadvisor`; it does not start the Media Service.
 
 ## Offline validation
 
@@ -453,6 +467,10 @@ Confirm these application behaviors:
 - Jellyfin playback works through `https://jellyfin.idios`.
 - Each of `sonarr.idios`, `radarr.idios`, `prowlarr.idios`, and `bazarr.idios`
   prompts for Nginx basic authentication and then the application's login.
+- `sabnzbd.idios` and `qbittorrent.idios` prompt for Nginx basic authentication
+  and then the application's login.
+- Direct connections to ports 6767, 7878, 8085, 8086, 8989, and 9696 from LAN
+  clients fail. Nginx at `192.168.1.3` can reach those ports.
 - Sonarr and Radarr report healthy APIs on `192.168.1.6:8989` and
   `192.168.1.6:7878`.
 - The `1080p HEVC` profile permits only 1080p, has the highest 1080p quality as

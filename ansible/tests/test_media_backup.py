@@ -49,6 +49,8 @@ class MediaBackupTest(unittest.TestCase):
         sources = media_vars.split("backup_source_export_media_sources:", 1)[1]
         self.assertIn("source_path: /var/lib/media/jellyfin/config", sources)
         self.assertIn("source_path: /var/lib/media/seerr/config", sources)
+        for service in ("sonarr", "radarr", "prowlarr", "bazarr", "sabnzbd", "qbittorrent"):
+            self.assertIn(f"source_path: /srv/media-config/{service}", sources)
         self.assertIn("source_path: /opt/compose/media-library/compose.yml", sources)
         self.assertNotIn("source_path: /srv/media\n", sources)
         self.assertNotIn("source_path: /etc/media/secrets.env", sources)
@@ -239,6 +241,7 @@ class MediaBackupTest(unittest.TestCase):
         self.assertIn("JELLYFIN_API_KEY=<Jellyfin API key>", runbook)
         self.assertIn("root:root", runbook)
         self.assertIn("all three keys", runbook)
+        self.assertIn("Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and qBittorrent", runbook)
 
 
 if __name__ == "__main__":

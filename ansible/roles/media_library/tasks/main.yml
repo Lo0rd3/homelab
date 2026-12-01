@@ -41,6 +41,43 @@
         or media_library_data_root
         in (ansible_facts['mounts'] | map(attribute='mount') | list)
 
+- name: Install Media Service administrative port restriction
+  ansible.builtin.copy:
+    src: restrict-admin-ports.sh
+    dest: /usr/local/sbin/restrict-media-admin-ports
+    owner: root
+    group: root
+    mode: '0750'
+  notify: Restart Media Service administrative port restriction
+
+- name: Install Media Service administrative port restriction unit
+  ansible.builtin.copy:
+    content: |
+      [Unit]
+      Description=Restrict Media Service administrative ports to Nginx
+      Requires=docker.service
+      After=docker.service
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/restrict-media-admin-ports
+      RemainAfterExit=yes
+
+      [Install]
+      WantedBy=multi-user.target
+    dest: /etc/systemd/system/restrict-media-admin-ports.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Media Service administrative port restriction
+
+- name: Enable Media Service administrative port restriction
+  ansible.builtin.systemd_service:
+    name: restrict-media-admin-ports.service
+    enabled: true
+    state: started
+    daemon_reload: true
+
 - name: Create the Media Service library Compose directory
   ansible.builtin.file:
     path: "{{ media_library_compose_directory }}"

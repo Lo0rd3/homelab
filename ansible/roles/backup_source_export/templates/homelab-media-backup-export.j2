@@ -36,6 +36,11 @@ cleanup() {
       status=1
     fi
   fi
+  if [ "$library_stop_attempted" = true ]; then
+    if ! docker compose -f "$library_compose_path" -p "$library_compose_project" up -d; then
+      status=1
+    fi
+  fi
   rm -rf "$work_dir" "$lock_dir"
   trap - EXIT HUP INT TERM
   exit "$status"
@@ -131,6 +136,8 @@ export_directory() {
 
 {% for source in backup_source_export_media_sources %}
 {% if loop.first %}
+library_stop_attempted=true
+docker compose -f "$library_compose_path" -p "$library_compose_project" stop
 service_stop_attempted=true
 docker compose -f "$compose_path" -p "$compose_project" stop
 library_stop_attempted=true

@@ -39,7 +39,8 @@ class MediaServicesTest(unittest.TestCase):
         defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
 
-        for hostname in ("sonarr.idios", "radarr.idios", "prowlarr.idios", "bazarr.idios"):
+        for hostname in ("sonarr.idios", "radarr.idios", "prowlarr.idios",
+                         "bazarr.idios", "sabnzbd.idios", "qbittorrent.idios"):
             self.assertIn(f"domain: {hostname}", adguard)
             self.assertIn(f"server_name: {hostname}", proxy)
         self.assertIn("auth_basic", template)
@@ -53,6 +54,37 @@ class MediaServicesTest(unittest.TestCase):
         self.assertIn("htpasswd", runbook)
         self.assertIn("application's own login", runbook)
         self.assertIn("Portuguese (Portugal)", runbook)
+        proxy_admin_routes = proxy.split("nginx_vhosts:", 1)[1]
+        for hostname in ("sonarr.idios", "radarr.idios", "prowlarr.idios",
+                         "bazarr.idios", "sabnzbd.idios", "qbittorrent.idios"):
+            route = proxy_admin_routes.split(f"server_name: {hostname}", 1)[1]
+            route = route.split("- server_name:", 1)[0]
+            self.assertIn("auth_basic: true", route)
+            self.assertIn("auth_basic_user_file:", route)
+        firewall = (
+            ROOT / "roles/media_library/files/restrict-admin-ports.sh"
+        ).read_text()
+        self.assertIn("DOCKER-USER", firewall)
+        self.assertIn("192.168.1.3/32", firewall)
+        for port in ("6767", "7878", "8085", "8086", "8989", "9696"):
+            self.assertIn(port, firewall)
+
+    def test_admin_firewall_allows_only_proxy_to_published_ports(self):
+        firewall = (
+            ROOT / "roles/media_library/files/restrict-admin-ports.sh"
+        ).read_text()
+
+        self.assertNotIn("172.16.0.0/12", firewall)
+        self.assertRegex(
+            firewall,
+            r"iptables -A MEDIA-ADMIN-INGRESS -p tcp -s 192\.168\.1\.3/32 \\\n"
+            r"\s+-m conntrack --ctorigdstport \"\$port\" -j RETURN",
+        )
+        self.assertRegex(
+            firewall,
+            r"iptables -A MEDIA-ADMIN-INGRESS -p tcp -m conntrack \\\n"
+            r"\s+--ctorigdstport \"\$port\" -j DROP",
+        )
 
     def test_media_role_deploys_pinned_private_jellyfin_and_seerr_services(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
