@@ -43,8 +43,13 @@ Some things do not fit well in Terraform with the current token setup.
 
 Example:
 - LXC tunnel access
+- dedicated `media` storage preparation
 
-When that happens, I want to use the Proxmox host playbook or role after Terraform creates the guest.
+When that happens, I want to use the Proxmox host playbook or role at the point
+documented in its runbook. Prepare dedicated storage before Terraform creates a
+Guest disk on that storage.
+Run `playbooks/proxmox-media-storage.yml` only for its documented destructive
+storage-preparation procedure. Do not add it to `site.yml`.
 
 ## 3. Ansible checks
 

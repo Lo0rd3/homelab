@@ -73,6 +73,7 @@ Useful operator docs:
 - `docs/runbooks/adguard-01.md` for the AdGuard LXC
 - `docs/runbooks/proxy-01.md` for the reverse proxy host
 - `docs/runbooks/backup-01.md` for central backup operation and recovery
+- `docs/runbooks/proxmox-media-storage.md` for dedicated Proxmox `media` storage
 - `docs/runbooks/manual-recovery.md` for canonical full-platform and B2 service recovery
 - `docs/runbooks/vaultwarden-migration.md` for Vaultwarden operation, automated backup, and recovery
 

@@ -1,0 +1,10 @@
+---
+# This role erases the selected disk. Supply the approved persistent device
+# identifier and repeat it in proxmox_media_storage_confirm_device at runtime.
+proxmox_media_storage_device: ""
+proxmox_media_storage_confirm_device: ""
+proxmox_media_storage_name: media
+proxmox_media_storage_mount_path: /mnt/pve/media
+proxmox_media_storage_partition: "{{ proxmox_media_storage_device }}-part1"
+proxmox_media_storage_filesystem_label: media
+proxmox_media_storage_content: images

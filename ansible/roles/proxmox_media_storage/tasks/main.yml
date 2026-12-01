@@ -1,0 +1,275 @@
+---
+- name: Validate dedicated media storage role inputs
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Media storage requires the approved SanDisk disk's /dev/disk/by-id/
+      identifier and an exact destructive-operation confirmation.
+    that:
+      - proxmox_media_storage_device is string
+      - proxmox_media_storage_device is match('^/dev/disk/by-id/')
+      - proxmox_media_storage_device is match('^/dev/disk/by-id/(usb|ata)-SanDisk_')
+      - proxmox_media_storage_device is not match('.*-part[0-9]+$')
+      - proxmox_media_storage_confirm_device == proxmox_media_storage_device
+      - proxmox_media_storage_name is match('^[a-z][a-z0-9_-]*$')
+      - proxmox_media_storage_mount_path is match('^/')
+      - proxmox_media_storage_partition is match('^/dev/disk/by-id/')
+      - proxmox_media_storage_filesystem_label == proxmox_media_storage_name
+      - proxmox_media_storage_content is match('^images(,[a-z]+)*$')
+
+- name: Confirm approved media device can be resolved
+  ansible.builtin.command:
+    argv:
+      - readlink
+      - -f
+      - "{{ proxmox_media_storage_device }}"
+  changed_when: false
+  register: proxmox_media_storage_device_realpath_command
+
+- name: Record approved media device path
+  ansible.builtin.set_fact:
+    proxmox_media_storage_device_realpath: "{{ proxmox_media_storage_device_realpath_command.stdout }}"
+
+- name: Check approved media device is a block device
+  ansible.builtin.stat:
+    path: "{{ proxmox_media_storage_device_realpath }}"
+  register: proxmox_media_storage_device_stat
+
+- name: Assert approved media device is a block device
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: "Approved media device {{ proxmox_media_storage_device }} is not a block device."
+    that:
+      - proxmox_media_storage_device_stat.stat.isblk
+
+- name: Read approved media device type
+  ansible.builtin.command:
+    argv:
+      - lsblk
+      - --noheadings
+      - --nodeps
+      - --output
+      - TYPE
+      - "{{ proxmox_media_storage_device_realpath }}"
+  changed_when: false
+  register: proxmox_media_storage_device_type
+
+- name: Assert approved media device is a whole disk
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Approved media device {{ proxmox_media_storage_device }} must identify a
+      whole disk, not a partition or another block-device type.
+    that:
+      - proxmox_media_storage_device_type.stdout == 'disk'
+
+- name: Find Proxmox root filesystem source
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --noheadings
+      - --output
+      - SOURCE
+      - /
+  changed_when: false
+  register: proxmox_media_storage_root_source
+
+- name: Find disks backing the Proxmox root filesystem
+  ansible.builtin.command:
+    argv:
+      - lsblk
+      - --inverse
+      - --noheadings
+      - --paths
+      - --output
+      - NAME
+      - "{{ proxmox_media_storage_root_source.stdout }}"
+  changed_when: false
+  register: proxmox_media_storage_root_devices
+
+- name: Assert approved media device does not back the Proxmox root filesystem
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Refusing to erase {{ proxmox_media_storage_device }} because it backs the
+      Proxmox root filesystem.
+    that:
+      - proxmox_media_storage_device_realpath not in proxmox_media_storage_root_devices.stdout_lines
+
+- name: Check whether approved media partition already exists
+  ansible.builtin.stat:
+    path: "{{ proxmox_media_storage_partition }}"
+  register: proxmox_media_storage_partition_stat
+
+- name: Read existing media partition filesystem type
+  ansible.builtin.command:
+    argv:
+      - blkid
+      - --output
+      - value
+      - --tag
+      - TYPE
+      - "{{ proxmox_media_storage_partition }}"
+  changed_when: false
+  failed_when: false
+  when: proxmox_media_storage_partition_stat.stat.exists
+  register: proxmox_media_storage_partition_filesystem
+
+- name: Read existing media partition filesystem label
+  ansible.builtin.command:
+    argv:
+      - blkid
+      - --output
+      - value
+      - --tag
+      - LABEL
+      - "{{ proxmox_media_storage_partition }}"
+  changed_when: false
+  failed_when: false
+  when: proxmox_media_storage_partition_stat.stat.exists
+  register: proxmox_media_storage_partition_label
+
+- name: Read approved media device layout
+  ansible.builtin.command:
+    argv:
+      - lsblk
+      - --noheadings
+      - --raw
+      - --output
+      - TYPE
+      - "{{ proxmox_media_storage_device_realpath }}"
+  changed_when: false
+  register: proxmox_media_storage_device_layout
+
+- name: Decide whether media storage must be recreated
+  ansible.builtin.set_fact:
+    proxmox_media_storage_recreate: >-
+      {{
+        not proxmox_media_storage_partition_stat.stat.exists or
+        (proxmox_media_storage_partition_filesystem.stdout | default('')) != 'ext4' or
+        (proxmox_media_storage_partition_label.stdout | default('')) !=
+          proxmox_media_storage_filesystem_label or
+        (
+          proxmox_media_storage_device_layout.stdout_lines |
+          select('equalto', 'part') |
+          list |
+          length
+        ) != 1
+      }}
+
+- name: Erase approved media device signatures
+  ansible.builtin.command:
+    argv:
+      - wipefs
+      - --all
+      - "{{ proxmox_media_storage_device_realpath }}"
+  when: proxmox_media_storage_recreate | bool
+
+- name: Create one GPT partition for media storage
+  ansible.builtin.command:
+    argv:
+      - parted
+      - --script
+      - "{{ proxmox_media_storage_device_realpath }}"
+      - mklabel
+      - gpt
+      - mkpart
+      - primary
+      - ext4
+      - 0%
+      - 100%
+  when: proxmox_media_storage_recreate | bool
+
+- name: Inform the kernel about the media partition table
+  ansible.builtin.command:
+    argv:
+      - partprobe
+      - "{{ proxmox_media_storage_device_realpath }}"
+  changed_when: false
+  when: proxmox_media_storage_recreate | bool
+
+- name: Wait for persistent media partition identifier
+  ansible.builtin.wait_for:
+    path: "{{ proxmox_media_storage_partition }}"
+    state: present
+    timeout: 10
+  when: proxmox_media_storage_recreate | bool
+
+- name: Create ext4 filesystem for media storage
+  ansible.builtin.command:
+    argv:
+      - mkfs.ext4
+      - -F
+      - -L
+      - "{{ proxmox_media_storage_filesystem_label }}"
+      - "{{ proxmox_media_storage_partition }}"
+  when: proxmox_media_storage_recreate | bool
+
+- name: Read media filesystem UUID
+  ansible.builtin.command:
+    argv:
+      - blkid
+      - --output
+      - value
+      - --tag
+      - UUID
+      - "{{ proxmox_media_storage_partition }}"
+  changed_when: false
+  register: proxmox_media_storage_filesystem_uuid
+
+- name: Ensure media storage mount path exists
+  ansible.builtin.file:
+    path: "{{ proxmox_media_storage_mount_path }}"
+    state: directory
+    mode: '0755'
+
+- name: Persistently mount media storage by filesystem UUID
+  ansible.posix.mount:
+    path: "{{ proxmox_media_storage_mount_path }}"
+    src: "UUID={{ proxmox_media_storage_filesystem_uuid.stdout }}"
+    fstype: ext4
+    opts: defaults
+    state: mounted
+
+- name: Check whether Proxmox media storage already exists
+  ansible.builtin.command:
+    argv:
+      - pvesm
+      - status
+      - --storage
+      - "{{ proxmox_media_storage_name }}"
+  changed_when: false
+  failed_when: false
+  register: proxmox_media_storage_status
+
+- name: Register ext4 mount as Proxmox media storage
+  ansible.builtin.command:
+    argv:
+      - pvesm
+      - add
+      - dir
+      - "{{ proxmox_media_storage_name }}"
+      - --path
+      - "{{ proxmox_media_storage_mount_path }}"
+      - --content
+      - "{{ proxmox_media_storage_content }}"
+  when: proxmox_media_storage_status.rc != 0
+
+- name: Read Proxmox media storage configuration
+  ansible.builtin.command:
+    argv:
+      - pvesm
+      - config
+      - "{{ proxmox_media_storage_name }}"
+  changed_when: false
+  register: proxmox_media_storage_config
+
+- name: Assert Proxmox media storage uses the dedicated mount
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Existing Proxmox storage {{ proxmox_media_storage_name }} does not use
+      the required dedicated media storage configuration.
+    that:
+      - "'path ' ~ proxmox_media_storage_mount_path in proxmox_media_storage_config.stdout"
+      - "'content ' ~ proxmox_media_storage_content in proxmox_media_storage_config.stdout"
