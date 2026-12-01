@@ -6,4 +6,10 @@ media_guest_directories:
     mode: '0750'
   - path: /etc/media
     mode: '0700'
+  # Service roles can add exact paths to the backup source list. These paths
+  # provide a service-independent contract until those roles are merged.
+  - path: /var/lib/media/databases
+    mode: '0700'
+  - path: /var/lib/media/request-history
+    mode: '0700'
 media_guest_runtime_secret_file: /etc/media/secrets.env

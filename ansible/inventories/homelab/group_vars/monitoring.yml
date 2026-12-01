@@ -54,6 +54,8 @@ monitoring_backup_targets:
     max_age_seconds: 93600
   - name: vaultwarden-01
     max_age_seconds: 93600
+  - name: media-01
+    max_age_seconds: 93600
 
 monitoring_cadvisor_enabled: true
 monitoring_cadvisor_image: gcr.io/cadvisor/cadvisor

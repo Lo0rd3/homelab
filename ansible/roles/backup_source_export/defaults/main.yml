@@ -24,3 +24,12 @@ backup_source_export_vaultwarden_health_url: http://192.168.1.5:8000/alive
 backup_source_export_vaultwarden_export_filename: vaultwarden-data.tar
 backup_source_export_vaultwarden_required_packages:
   - curl
+# Media Service sources use typed entries so later service roles can declare
+# exact configuration, SQLite database, and request-history paths.
+backup_source_export_media_enabled: false
+backup_source_export_media_sources: []
+backup_source_export_media_excluded_paths:
+  - /etc/media/secrets.env
+  - /srv/media
+backup_source_export_media_required_packages:
+  - sqlite3

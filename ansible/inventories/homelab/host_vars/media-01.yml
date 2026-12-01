@@ -1,0 +1,40 @@
+---
+ansible_user: debian
+node_exporter_web_listen_host: 0.0.0.0
+
+# The central source key is supplied only through untracked external variables.
+backup_source_export_central_source_address: 192.168.1.4
+backup_source_export_target_name: media-01
+backup_source_export_media_enabled: true
+backup_source_export_media_excluded_paths:
+  - /etc/media/secrets.env
+  - /srv/media
+
+# Later Media Service roles can append exact file, directory, or SQLite paths.
+# SQLite mode uses the online backup command instead of copying a live database.
+backup_source_export_media_sources:
+  - source_path: /opt/compose/media
+    relative_path: configuration/compose
+    category: configuration
+    mode: directory
+    required: true
+    exclude_paths: []
+  - source_path: /etc/media
+    relative_path: configuration/settings
+    category: configuration
+    mode: directory
+    required: true
+    exclude_paths:
+      - /etc/media/secrets.env
+  - source_path: /var/lib/media/databases
+    relative_path: databases
+    category: database
+    mode: sqlite_directory
+    required: true
+    exclude_paths: []
+  - source_path: /var/lib/media/request-history
+    relative_path: request-history
+    category: request-history
+    mode: directory
+    required: true
+    exclude_paths: []

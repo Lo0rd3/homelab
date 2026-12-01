@@ -26,6 +26,10 @@ backup_orchestrator_known_hosts:
   - host: 192.168.1.5
     key_type: ssh-ed25519
     public_key: AAAAC3NzaC1lZDI1NTE5AAAAIIisZpP0WPc9/8Qocmc28rywd1pfN4fkNkPvoOeu3Q3B
+  # Supply the independently verified media-01 host key through untracked vars.
+  - host: 192.168.1.6
+    key_type: ssh-ed25519
+    public_key: "{{ backup_orchestrator_media_ssh_host_public_key }}"
 backup_orchestrator_targets:
   - name: adguard-01
     host: 192.168.1.252
@@ -54,6 +58,14 @@ backup_orchestrator_targets:
   - name: vaultwarden-01
     host: 192.168.1.5
     repository_prefix: homelab/vaultwarden-01
+    retention:
+      keep_daily: 7
+      keep_weekly: 4
+      keep_monthly: 12
+      keep_yearly: 2
+  - name: media-01
+    host: 192.168.1.6
+    repository_prefix: homelab/media-01
     retention:
       keep_daily: 7
       keep_weekly: 4

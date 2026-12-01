@@ -4,7 +4,7 @@
 single 40 GB VM disk; Ansible configures collection, Restic, the timer, and the
 restricted source account for service backups. It collects the approved service
 backups from
-`adguard-01`, `proxy-01`, `monitoring-01`, and `vaultwarden-01`.
+`adguard-01`, `proxy-01`, `monitoring-01`, `vaultwarden-01`, and `media-01`.
 
 ## 1. Prerequisites and operator-managed inputs
 
@@ -22,6 +22,7 @@ secret source:
 - `backup_orchestrator_restic_password`
 - `backup_orchestrator_ssh_private_key`
 - `backup_source_export_central_public_key`
+- `backup_orchestrator_media_ssh_host_public_key`
 
 The role writes the first four to root-only files on `backup-01`:
 
@@ -82,7 +83,7 @@ sudo cat /var/lib/node_exporter/textfile_collector/homelab_backup.prom
 The runner atomically replaces the textfile after every target result while
 retaining success and failure timestamp series for every configured target.
 Confirm Prometheus can scrape the assigned `backup-01:9100` address and that
-each target label, including `target="vaultwarden-01"`, is visible in the
+each target label, including `target="media-01"`, is visible in the
 textfile metric with a current success timestamp and no newer failure timestamp.
 
 The runner reads the root-only B2 credential file as data; it never sources or
@@ -113,6 +114,8 @@ Each source account can provide only its fixed, root-readable service backup:
 - `vaultwarden-01`: a fixed `vaultwarden-data.tar` containing the complete,
   quiesced `/opt/vaultwarden/data` tree; `/etc/vaultwarden/secrets.env` is
   excluded
+- `media-01`: Compose and non-secret settings, declared databases, and request
+  history; `/etc/media/secrets.env` and `/srv/media` are excluded
 
 `monitoring-01` does not provide Prometheus, Grafana, or Alertmanager data as a
 service backup
@@ -128,8 +131,9 @@ before uploading. Each target has an independent B2/Restic repository prefix:
 - `proxy-01`: `homelab/proxy-01`
 - `monitoring-01`: `homelab/monitoring-01`
 - `vaultwarden-01`: `homelab/vaultwarden-01`
+- `media-01`: `homelab/media-01`
 
-All targets, including `vaultwarden-01`, retain 7 daily, 4 weekly, 12 monthly,
+All targets, including `media-01`, retain 7 daily, 4 weekly, 12 monthly,
 and 2 yearly snapshots.
 
 
@@ -166,6 +170,8 @@ procedures in `docs/runbooks/adguard-01.md`, `docs/runbooks/proxy-01.md`, and
 `docs/runbooks/vaultwarden-migration.md`: validate the isolated SQLite copy with
 both `PRAGMA integrity_check` (only `ok`) and `PRAGMA foreign_key_check` (no
 rows) before installing it.
+Use `docs/runbooks/media-01.md` for Media Service restore prerequisites,
+database checks, and post-restore validation.
 
 For a complete or junior-friendly service recovery procedure, use
 `docs/runbooks/manual-recovery.md`. It includes the approved external credential
@@ -187,5 +193,6 @@ handoff, restored-path discovery, and manifest/checksum validation.
 ## 8. Related docs
 
 - `docs/runbooks/adguard-01.md` for AdGuard recovery
+- `docs/runbooks/media-01.md` for Media Service recovery
 - `docs/runbooks/manual-recovery.md` for canonical full-platform recovery
 - `docs/runbooks/platform-operations.md` for repo-wide apply order
