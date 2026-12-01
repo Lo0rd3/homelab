@@ -6,4 +6,6 @@ media_guest_directories:
     mode: '0750'
   - path: /etc/media
     mode: '0700'
+  - path: /var/lib/node_exporter/textfile_collector
+    mode: '0755'
 media_guest_runtime_secret_file: /etc/media/secrets.env
