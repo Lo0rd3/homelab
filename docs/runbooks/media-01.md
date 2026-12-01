@@ -136,6 +136,104 @@ curl -I https://requests.idios
 Both names must resolve to `192.168.1.3`. If resolution works but HTTPS trust
 fails, install the same public local certificate authority used by LAN clients.
 
+## Automated backup
+
+The central daily timer collects `media-01` into the encrypted Restic
+repository prefix `homelab/media-01`. It retains 7 daily, 4 weekly, 12 monthly,
+and 2 yearly snapshots. The restricted source account accepts one pinned key
+from `backup-01` and can only run the root-owned fixed exporter. It cannot
+select a path or remote command.
+
+The fixed exporter stops the Media Service Compose project before it reads
+Operator-managed data. It restarts Jellyfin and Seerr and requires both health
+checks to pass before it publishes the Service backup. The source list includes:
+
+- `/opt/compose/media/compose.yml`
+- `/etc/media/jellyfin-web-config.json`
+- `/var/lib/media/jellyfin/config`, including Jellyfin configuration and
+  databases
+- `/var/lib/media/seerr/config`, including Seerr configuration, databases, and
+  request history
+
+Later Media Service roles can add exact paths through
+`backup_source_export_media_sources`. Use `sqlite` mode for one live SQLite
+database or `sqlite_directory` for a directory that contains only SQLite
+databases. Both modes use SQLite's online backup command. File and directory
+modes are available for configuration and non-database request-history
+formats.
+
+The exporter rejects `/etc/media/secrets.env`, `/srv/media`,
+`/var/lib/media/jellyfin/cache`, and any path below them as a source. The
+Service backup therefore contains no runtime secrets, replaceable media files,
+or Jellyfin cache files. Supply runtime secrets separately after a Rebuild.
+
+`backup-01` publishes last-success and last-failure timestamps with
+`target="media-01"` through node exporter's textfile collector. Prometheus
+records backup age and failure state and applies the standard missing, failed,
+and stale backup alerts.
+
+## Restore prerequisites
+
+Before a Restore:
+
+1. Rebuild `media-01` with Terraform and Ansible.
+2. Provide `/etc/media/secrets.env` through the approved external secret
+   process. Do not copy it from a snapshot.
+3. Identify the intended Restic snapshot and confirm that the replacement
+   Guest has enough system-disk space for the restored configuration and data.
+4. Stop Jellyfin and Seerr:
+
+   ```bash
+   sudo docker compose -f /opt/compose/media/compose.yml -p media stop
+   ```
+
+Complete the external credential handoff in Part 1, Step 3 of
+`docs/runbooks/manual-recovery.md`. Restore into a protected temporary
+directory on `backup-01`:
+
+```bash
+sudo install -d -m 0700 /root/restore/media-01/snapshot
+sudo restic -r 'b2:<bucket>:homelab/media-01' restore <snapshot> \
+  --target /root/restore/media-01/snapshot
+manifest=$(sudo find /root/restore/media-01/snapshot -type f -name manifest -print -quit)
+test -n "$manifest"
+payload=$(dirname "$manifest")
+sudo sh -c 'cd "$1" && sha256sum -c --strict checksums.sha256' sh "$payload"
+```
+
+Stop if the manifest is missing or a checksum fails. Inspect `files` below
+`"$payload"` and confirm that it lists only the intended configuration,
+database, and request-history paths. Confirm that neither `/srv/media` content
+nor `/etc/media/secrets.env` appears.
+
+Copy the validated payload to `media-01` through an authenticated administrator
+channel. Keep the current destination paths as a timestamped rollback copy.
+Install each restored file with the ownership and mode required by its service
+role.
+
+For every restored SQLite database, run:
+
+```bash
+sqlite3 <restored-database> 'PRAGMA integrity_check;'
+sqlite3 <restored-database> 'PRAGMA foreign_key_check;'
+```
+
+`PRAGMA integrity_check` must return only `ok`.
+`PRAGMA foreign_key_check` must return no rows.
+
+Start the Media Service:
+
+```bash
+sudo docker compose -f /opt/compose/media/compose.yml -p media up -d
+curl -fsS http://192.168.1.6:8096/health
+curl -fsS http://192.168.1.6:5055/api/v1/settings/public >/dev/null
+```
+
+Confirm that Jellyfin reads its restored configuration and opens its databases.
+Confirm that Seerr shows the expected request history. Confirm that Prometheus
+still scrapes `192.168.1.6:9100`. Media files are outside the Restore and must
+remain on, or be reacquired onto, the media disk.
+
 Node exporter listens on port `9100`, and cAdvisor listens on
 `192.168.1.6:8080` for Prometheus on `monitoring-01`. Do not expose either
 metric endpoint outside the homelab LAN. cAdvisor starts as a separate Compose
