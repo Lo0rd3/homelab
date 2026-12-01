@@ -1,6 +1,9 @@
 ---
 ansible_user: debian
 node_exporter_web_listen_host: 0.0.0.0
+node_exporter_extra_flags:
+  - --collector.textfile.directory=/var/lib/node_exporter/textfile_collector
+cadvisor_listen_address: 192.168.1.6
 
 # The central source key is supplied only through untracked external variables.
 backup_source_export_central_source_address: 192.168.1.4

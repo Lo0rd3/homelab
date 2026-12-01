@@ -4,10 +4,11 @@ This is the main operations runbook for `monitoring-01`.
 
 `monitoring-01` is the VM that runs the homelab monitoring stack.
 
-The monitoring administrative endpoints are published only on `127.0.0.1`.
-Prometheus, Grafana, Alertmanager, node-exporter, and cAdvisor must not be
-reachable on the LAN. Any future external access requires an approved
-reverse-proxy path; do not widen the Compose port bindings.
+The monitoring stack's administrative endpoints are published only on
+`127.0.0.1`. Prometheus, Grafana, Alertmanager, node-exporter, and the local
+cAdvisor must not be reachable on the LAN. Any future external access requires
+an approved reverse-proxy path; do not widen the monitoring Compose port
+bindings. The Media Service metrics are separate endpoints on `media-01`.
 
 ## 1. Current tracked state
 
@@ -160,6 +161,8 @@ In Prometheus:
 - query `homelab_backup_last_success_timestamp_seconds` and
   `homelab_backup_last_failure_timestamp_seconds` to confirm that backup status
   metrics carry a `target` label
+- check that Media Service container metrics are up at
+  `192.168.1.6:8080` under the `cadvisor` job
 
 The tracked extra `node_exporter` targets are backup-01
 (`192.168.1.4:9100`), Proxmox (`192.168.1.1:9100`), tailscale-01
@@ -168,6 +171,11 @@ The tracked extra `node_exporter` targets are backup-01
 (`192.168.1.251:9100`), and AdGuard (`192.168.1.252:9100`). The replacement
 remains expected-down until it is provisioned. The obsolete
 `192.168.1.51:9100` address is not a target.
+
+The tracked cAdvisor targets are monitoring-01 through the Compose service at
+`cadvisor:8080` and media-01 at `192.168.1.6:8080`. Media-01 publishes
+node-exporter and cAdvisor only on their documented metric ports. Do not route
+these endpoints outside the homelab LAN.
 
 ### Validate rendered Prometheus configuration and rules
 
@@ -204,10 +212,36 @@ textfile metrics and backup service manually until that check succeeds.
 The metric file, Prometheus configuration, and alert annotations must never
 contain B2 credentials, Restic passwords, SSH private keys, or service backup data.
 
+### Media Service dashboard and local alerts
+
+The `Media Service` dashboard shows the node and cAdvisor scrape health,
+container count, `/srv/media` capacity, backup result, and retention result.
+The media disk gauge changes to warning at 75 percent and critical at 90
+percent. Matching Prometheus alerts remain visible in Grafana and Prometheus.
+Alertmanager uses an empty `grafana-local` receiver and does not deliver
+notifications by phone, email, webhook, or push.
+
+The Media Service backup view consumes the existing backup timestamp metrics
+with `target="media-01"`. It displays `Awaiting backup metric` until the backup
+orchestrator exposes both series for that target. A reported failure activates
+`MediaBackupFailed`; an absent metric does not.
+
+Issue #16 will write these node-exporter textfile collector gauges:
+
+- `homelab_media_retention_last_success_timestamp_seconds`
+- `homelab_media_retention_last_failure_timestamp_seconds`
+
+The retention producer must expose both gauges, set their values to Unix
+timestamps, and replace its textfile atomically. Prometheus records
+`homelab_media_retention_failure_state` as `1` when the failure timestamp is
+newer than the success timestamp. The dashboard displays
+`Awaiting retention metric` before the producer exists. A reported failure
+activates `MediaRetentionFailed`; an absent metric does not.
+
 In Grafana:
 - log in with the configured admin user
 - confirm the Prometheus datasource is there
-- confirm the default dashboard is visible
+- confirm the `Monitoring Overview` and `Media Service` dashboards are visible
 
 ### Check secret and config files
 

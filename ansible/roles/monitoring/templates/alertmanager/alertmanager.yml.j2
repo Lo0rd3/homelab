@@ -1,11 +1,11 @@
 ---
-# Starter Alertmanager config.
-# Replace the default webhook URL from vaulted vars or a runtime secret file before using real notifications.
+# Alerts remain visible in Prometheus and Grafana. This receiver intentionally
+# has no notification integration.
 global:
   resolve_timeout: {{ monitoring_alertmanager_resolve_timeout | default('5m') }}
 
 route:
-  receiver: {{ monitoring_alertmanager_warning_receiver_name | default('warning-webhook') | to_json }}
+  receiver: grafana-local
   group_by:
     - alertname
     - severity
@@ -14,10 +14,6 @@ route:
   group_wait: {{ monitoring_alertmanager_group_wait | default('30s') }}
   group_interval: {{ monitoring_alertmanager_group_interval | default('5m') }}
   repeat_interval: {{ monitoring_alertmanager_repeat_interval | default('4h') }}
-  routes:
-    - matchers:
-        - severity="critical"
-      receiver: {{ monitoring_alertmanager_critical_receiver_name | default('critical-webhook') | to_json }}
 
 inhibit_rules:
   - source_matchers:
@@ -29,11 +25,4 @@ inhibit_rules:
       - instance
 
 receivers:
-  - name: {{ monitoring_alertmanager_warning_receiver_name | default('warning-webhook') | to_json }}
-    webhook_configs:
-      - url: {{ monitoring_alertmanager_warning_webhook_url | default('http://alertmanager-webhook-placeholder.local/warning') | to_json }}
-        send_resolved: true
-  - name: {{ monitoring_alertmanager_critical_receiver_name | default('critical-webhook') | to_json }}
-    webhook_configs:
-      - url: {{ monitoring_alertmanager_critical_webhook_url | default('http://alertmanager-webhook-placeholder.local/critical') | to_json }}
-        send_resolved: true
+  - name: grafana-local

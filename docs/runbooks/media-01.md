@@ -30,6 +30,7 @@ Ansible creates these paths:
 - `/var/lib/media/seerr` for Seerr configuration
 - `/srv/media/library` for media mounted read-only in Jellyfin
 - `/etc/media/secrets.env` for runtime secrets
+- `/var/lib/node_exporter/textfile_collector` for Media Service metrics
 
 Ansible keeps `/etc/media/secrets.env` outside Git with `root:root` ownership
 and mode `0600`. Supply future container secrets through an approved external
@@ -71,7 +72,8 @@ been confirmed.
    ```
 
 The Media Service playbook starts Jellyfin and Seerr. It does not start
-acquisition services.
+acquisition services. It also starts cAdvisor as a separate Compose project at
+`/opt/compose/cadvisor`.
 
 ## Application bootstrap
 
@@ -232,6 +234,11 @@ Confirm that Seerr shows the expected request history. Confirm that Prometheus
 still scrapes `192.168.1.6:9100`. Media files are outside the Restore and must
 remain on, or be reacquired onto, the media disk.
 
+Node exporter listens on port `9100`, and cAdvisor listens on
+`192.168.1.6:8080` for Prometheus on `monitoring-01`. Do not expose either
+metric endpoint outside the homelab LAN. cAdvisor starts as a separate Compose
+project at `/opt/compose/cadvisor`; it does not start any media container.
+
 ## Offline validation
 
 From `terraform/`:
@@ -262,6 +269,7 @@ After an approved apply, verify on `media-01`:
 
 ```bash
 sudo docker compose -f /opt/compose/media/compose.yml ps
+sudo docker compose -f /opt/compose/cadvisor/compose.yml ps
 curl -fsS http://192.168.1.6:8096/health
 curl -fsS http://192.168.1.6:5055/api/v1/settings/public >/dev/null
 ```
@@ -283,6 +291,7 @@ Confirm these application behaviors:
 - An imported Jellyfin user can sign in to Seerr.
 - Seerr's playback action opens `https://jellyfin.idios`.
 - Prometheus reports `192.168.1.6:9100` as up.
+- Prometheus reports `192.168.1.6:8080` as up.
 
 Also confirm that neither hostname has public DNS and no router forwards ports
 443, 8096, or 5055 to the Media Service.

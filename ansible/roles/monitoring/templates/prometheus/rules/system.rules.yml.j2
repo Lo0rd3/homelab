@@ -53,6 +53,72 @@ groups:
           description: >-
             {% raw %}CPU usage on {{ $labels.instance }} has been above 90% for 15 minutes.{% endraw %}
 
+      - alert: MediaDiskWarning
+        expr: >-
+          100 * (
+            1 -
+            node_filesystem_avail_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype!~"tmpfs|overlay|squashfs"}
+            /
+            node_filesystem_size_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype!~"tmpfs|overlay|squashfs"}
+          ) >= 75
+          and
+          100 * (
+            1 -
+            node_filesystem_avail_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype!~"tmpfs|overlay|squashfs"}
+            /
+            node_filesystem_size_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype!~"tmpfs|overlay|squashfs"}
+          ) < 90
+        for: 10m
+        labels:
+          severity: warning
+          service: media
+        annotations:
+          summary: Media disk use is above 75 percent
+          description: The media disk on media-01 has remained above 75 percent used for 10 minutes.
+
+      - alert: MediaDiskCritical
+        expr: >-
+          100 * (
+            1 -
+            node_filesystem_avail_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype!~"tmpfs|overlay|squashfs"}
+            /
+            node_filesystem_size_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype!~"tmpfs|overlay|squashfs"}
+          ) >= 90
+        for: 10m
+        labels:
+          severity: critical
+          service: media
+        annotations:
+          summary: Media disk use is above 90 percent
+          description: The media disk on media-01 has remained above 90 percent used for 10 minutes.
+
+      - record: homelab_media_retention_failure_state
+        expr: >-
+          homelab_media_retention_last_failure_timestamp_seconds
+          > bool homelab_media_retention_last_success_timestamp_seconds
+
+      - alert: MediaBackupFailed
+        expr: >-
+          homelab_backup_last_failure_timestamp_seconds{target="media-01"}
+          > bool homelab_backup_last_success_timestamp_seconds{target="media-01"}
+        labels:
+          severity: critical
+          service: media
+        annotations:
+          summary: Media Service backup failed
+          description: The latest Media Service backup result is a failure.
+
+      - alert: MediaRetentionFailed
+        expr: >-
+          homelab_media_retention_last_failure_timestamp_seconds
+          > bool homelab_media_retention_last_success_timestamp_seconds
+        labels:
+          severity: critical
+          service: media
+        annotations:
+          summary: Media retention failed
+          description: The latest Media Service retention result is a failure.
+
 {% for target in monitoring_backup_targets | default([]) %}
       - record: homelab_backup_age_seconds
         expr: >-
