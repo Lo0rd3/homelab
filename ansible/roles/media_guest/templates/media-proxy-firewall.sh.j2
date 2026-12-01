@@ -7,8 +7,6 @@ iptables -F MEDIA-PROXY
 iptables -C DOCKER-USER -j MEDIA-PROXY 2>/dev/null \
   || iptables -I DOCKER-USER 1 -j MEDIA-PROXY
 
-# Preserve guest-local traffic between the Media Service Docker networks.
-iptables -A MEDIA-PROXY -s 172.16.0.0/12 -j RETURN
 {% for port in media_guest_published_ports %}
 iptables -A MEDIA-PROXY -p tcp -s {{ media_guest_proxy_address }} -m conntrack --ctorigdstport {{ port }} -j RETURN
 iptables -A MEDIA-PROXY -p tcp -m conntrack --ctorigdstport {{ port }} -j DROP

@@ -62,11 +62,32 @@ class MediaServicesTest(unittest.TestCase):
             self.assertIn("auth_basic: true", route)
             self.assertIn("auth_basic_user_file:", route)
         firewall = (
-            ROOT / "roles/media_guest/templates/media-proxy-firewall.sh.j2"
+            ROOT / "roles/media_library/files/restrict-admin-ports.sh"
         ).read_text()
         self.assertIn("DOCKER-USER", firewall)
-        self.assertIn("{{ media_guest_proxy_address }}", firewall)
-        self.assertIn("172.16.0.0/12", firewall)
+        self.assertIn("192.168.1.3/32", firewall)
+        for port in ("6767", "7878", "8085", "8086", "8989", "9696"):
+            self.assertIn(port, firewall)
+
+    def test_admin_firewall_allows_only_proxy_to_published_ports(self):
+        firewall = (
+            ROOT / "roles/media_library/files/restrict-admin-ports.sh"
+        ).read_text()
+        self.assertNotIn("172.16.0.0/12", firewall)
+        self.assertRegex(
+            firewall,
+            r"iptables -A MEDIA-ADMIN-INGRESS -p tcp -s 192\.168\.1\.3/32 \\\n"
+            r"\s+-m conntrack --ctorigdstport \"\$port\" -j RETURN",
+        )
+        self.assertRegex(
+            firewall,
+            r"iptables -A MEDIA-ADMIN-INGRESS -p tcp -m conntrack \\\n"
+            r"\s+--ctorigdstport \"\$port\" -j DROP",
+        )
+        proxy_firewall = (
+            ROOT / "roles/media_guest/templates/media-proxy-firewall.sh.j2"
+        ).read_text()
+        self.assertNotIn("172.16.0.0/12", proxy_firewall)
 
     def test_media_role_deploys_pinned_private_jellyfin_and_seerr_services(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()

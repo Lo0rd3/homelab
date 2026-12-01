@@ -1,0 +1,6 @@
+---
+- name: Restart Media Service administrative port restriction
+  ansible.builtin.systemd_service:
+    name: restrict-media-admin-ports.service
+    state: restarted
+    daemon_reload: true
