@@ -113,6 +113,7 @@ The playbook creates `/data/tv` in Sonarr and `/data/movies` in Radarr. It
 creates an idempotent `1080p HEVC` profile in each service. The profile:
 
 - permits only 1080p qualities and excludes 2160p and other 4K qualities
+- allows upgrades through the highest available 1080p quality
 - requires an HEVC, H.265, or x265 release title
 - caps a Radarr film release at 8 GiB
 - caps a Sonarr episode release at 3 GiB, which is the one-hour episode limit

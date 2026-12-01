@@ -1,5 +1,5 @@
 ---
-media_library_compose_directory: /opt/compose/media
+media_library_compose_directory: /opt/compose/media-library
 media_library_compose_path: "{{ media_library_compose_directory }}/compose.yml"
 media_library_runtime_secret_file: /etc/media/secrets.env
 media_library_bootstrap_path: /usr/local/libexec/homelab-media-library-bootstrap

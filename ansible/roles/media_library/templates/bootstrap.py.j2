@@ -3,6 +3,7 @@
 
 import copy
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -127,7 +128,7 @@ class Servarr:
             quality = item.get("quality") or {}
             name = quality.get("name", "")
             item["allowed"] = "1080p" in name and "2160p" not in name
-            if item["allowed"] and cutoff is None:
+            if item["allowed"]:
                 cutoff = quality.get("id")
         return cutoff
 
@@ -168,9 +169,15 @@ class Servarr:
 def main():
     secrets = read_secrets("{{ media_library_runtime_secret_file }}")
     required = ("SONARR_API_KEY", "RADARR_API_KEY")
-    missing = [name for name in required if not secrets.get(name)]
-    if missing:
-        raise RuntimeError("Missing runtime API key variables: " + ", ".join(missing))
+    invalid = [
+        name
+        for name in required
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", secrets.get(name, ""))
+    ]
+    if invalid:
+        raise RuntimeError(
+            "Missing or invalid runtime API key variables: " + ", ".join(invalid)
+        )
 
     Servarr(
         "Sonarr", {{ media_library_sonarr_port }}, secrets["SONARR_API_KEY"]

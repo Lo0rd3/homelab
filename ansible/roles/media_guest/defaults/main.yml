@@ -3,9 +3,17 @@ media_guest_directories:
   - path: /opt/compose/media
     mode: '0750'
   - path: /srv/media
-    mode: '0750'
-  - path: /srv/media/library
-    mode: '0750'
+    owner: '1000'
+    group: '1000'
+    mode: '0775'
+  - path: /srv/media/movies
+    owner: '1000'
+    group: '1000'
+    mode: '0775'
+  - path: /srv/media/tv
+    owner: '1000'
+    group: '1000'
+    mode: '0775'
   - path: /var/lib/media/jellyfin/config
     mode: '0750'
   - path: /var/lib/media/jellyfin/cache
@@ -28,3 +36,4 @@ media_guest_jellyfin_image: jellyfin/jellyfin:12.0.0
 media_guest_seerr_image: ghcr.io/seerr-team/seerr:v3.3.0
 media_guest_timezone: Europe/Lisbon
 media_guest_deploy: true
+media_guest_require_data_mount: true

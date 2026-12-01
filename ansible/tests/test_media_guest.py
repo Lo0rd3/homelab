@@ -70,6 +70,10 @@ class MediaGuestTest(unittest.TestCase):
         self.assertEqual(compose.count("{{ media_library_data_root }}:/data"), 2)
         self.assertNotIn("/data/downloads/incomplete:/", compose)
         self.assertIn("127.0.0.1:", compose)
+        self.assertIn(
+            "media_library_compose_directory: /opt/compose/media-library",
+            defaults,
+        )
         tasks = (ROOT / "roles/media_library/tasks/main.yml").read_text()
         self.assertIn("media_library_require_data_mount", tasks)
         self.assertIn("ansible_facts['mounts']", tasks)
@@ -95,6 +99,12 @@ class MediaGuestTest(unittest.TestCase):
             "/srv/media/downloads/incomplete",
             " ".join(jellyfin_paths),
         )
+        jellyfin_compose = (
+            ROOT / "roles/media_guest/templates/compose.yml.j2"
+        ).read_text()
+        self.assertIn("/srv/media/movies:/media/movies:ro", jellyfin_compose)
+        self.assertIn("/srv/media/tv:/media/tv:ro", jellyfin_compose)
+        self.assertNotIn("/srv/media/downloads", jellyfin_compose)
 
     def test_bootstrap_contract_has_hevc_caps_and_no_integrations(self):
         bootstrap = (
