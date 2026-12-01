@@ -82,6 +82,35 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("media_library_require_data_mount", tasks)
         self.assertIn("ansible_facts['mounts']", tasks)
 
+    def test_every_administrative_route_uses_basic_auth(self):
+        proxy = (
+            ROOT / "inventories/homelab/host_vars/proxy-01/main.yml"
+        ).read_text()
+        for name in (
+            "sonarr.idios", "radarr.idios", "prowlarr.idios", "bazarr.idios",
+            "sabnzbd.idios", "qbittorrent.idios",
+        ):
+            route = proxy.split(f"server_name: {name}", 1)[1].split(
+                "\n  - server_name:", 1
+            )[0]
+            self.assertIn("auth_basic: true", route)
+            self.assertIn("auth_basic_user_file:", route)
+
+    def test_guest_firewall_limits_published_ports_to_the_proxy_before_docker(self):
+        defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
+        firewall = (
+            ROOT / "roles/media_guest/templates/media-proxy-firewall.sh.j2"
+        ).read_text()
+        unit = (
+            ROOT / "roles/media_guest/templates/media-proxy-firewall.service.j2"
+        ).read_text()
+
+        for port in ("8096", "5055", "8989", "7878", "9696", "6767", "8085", "8086"):
+            self.assertIn(f"- {port}", defaults)
+        self.assertIn("-s {{ media_guest_proxy_address }}", firewall)
+        self.assertIn("--ctorigdstport {{ port }} -j DROP", firewall)
+        self.assertIn("Before=docker.service", unit)
+
     def test_media_layout_keeps_import_paths_on_one_filesystem(self):
         defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
 
