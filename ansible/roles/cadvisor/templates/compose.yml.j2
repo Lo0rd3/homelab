@@ -1,0 +1,16 @@
+---
+services:
+  cadvisor:
+    image: "{{ cadvisor_image }}:{{ cadvisor_image_tag }}"
+    restart: "{{ cadvisor_restart_policy }}"
+    command:
+      - --docker_only=true
+    ports:
+      - "{{ cadvisor_listen_address }}:{{ cadvisor_listen_port }}:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+    security_opt:
+      - no-new-privileges:true

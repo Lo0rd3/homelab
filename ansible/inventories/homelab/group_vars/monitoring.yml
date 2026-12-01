@@ -58,3 +58,6 @@ monitoring_backup_targets:
 monitoring_cadvisor_enabled: true
 monitoring_cadvisor_image: gcr.io/cadvisor/cadvisor
 monitoring_cadvisor_image_tag: v0.49.1
+monitoring_prometheus_cadvisor_targets:
+  - cadvisor:8080
+  - 192.168.1.6:8080

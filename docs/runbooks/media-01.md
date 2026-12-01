@@ -33,6 +33,7 @@ Ansible creates these paths:
 - `/srv/media-config` for Sonarr and Radarr configuration
 - `/srv/media` for the media filesystem
 - `/etc/media/secrets.env` for the Sonarr and Radarr API keys
+- `/var/lib/node_exporter/textfile_collector` for Media Service metrics
 
 Ansible keeps `/etc/media/secrets.env` outside Git with `root:root` ownership
 and mode `0600`. The API keys enter only the applicable Sonarr or Radarr
@@ -125,6 +126,11 @@ After an approved apply, add films in Radarr with `/data/movies` and the
 Select the wanted seasons and enable future-episode monitoring. Title selection
 is Operator-managed data.
 
+The Media Service playbook also starts cAdvisor as a separate Compose project
+at `/opt/compose/cadvisor`. Node exporter listens on port `9100`, and cAdvisor
+listens on `192.168.1.6:8080` for Prometheus on `monitoring-01`. Do not expose
+either metric endpoint outside the homelab LAN.
+
 ## Application bootstrap
 
 Application bootstrap needs runtime credentials and remains an operator step.
@@ -212,6 +218,7 @@ After an approved apply:
    ```bash
    sudo docker compose -f /opt/compose/media/compose.yml ps
    sudo docker compose -f /opt/compose/media-library/compose.yml ps
+   sudo docker compose -f /opt/compose/cadvisor/compose.yml ps
    curl -fsS http://192.168.1.6:8096/health
    curl -fsS http://192.168.1.6:5055/api/v1/settings/public >/dev/null
    ```
@@ -238,9 +245,9 @@ After an approved apply:
 7. From a LAN client with local certificate trust, verify the private DNS and
    HTTPS routes. Confirm Jellyfin playback, the `Request media` link, and Seerr
    sign-in for an imported Jellyfin user.
-8. Confirm that Prometheus reports `192.168.1.6:9100` as up. Confirm that
-   neither hostname has public DNS and no router forwards ports 443, 8096, or
-   5055 to the Media Service.
+8. Confirm that Prometheus reports `192.168.1.6:9100` and
+   `192.168.1.6:8080` as up. Confirm that neither hostname has public DNS and
+   no router forwards ports 443, 8096, or 5055 to the Media Service.
 
 The playbook does not partition, format, or mount the Guest disk. That operator
 step remains manual because choosing or formatting the wrong block device would

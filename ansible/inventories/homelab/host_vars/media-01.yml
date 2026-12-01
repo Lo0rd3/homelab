@@ -1,0 +1,7 @@
+---
+# Prometheus on monitoring-01 scrapes both endpoints over the homelab LAN.
+node_exporter_web_listen_host: 0.0.0.0
+node_exporter_extra_flags:
+  - --collector.textfile.directory=/var/lib/node_exporter/textfile_collector
+
+cadvisor_listen_address: 192.168.1.6

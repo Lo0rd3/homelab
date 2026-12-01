@@ -9,3 +9,4 @@
     - role: media_guest
     - role: media_library
     - role: node_exporter
+    - role: cadvisor
