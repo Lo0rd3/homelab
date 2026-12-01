@@ -2,7 +2,7 @@
 - name: Validate Media Service Guest role inputs
   ansible.builtin.assert:
     quiet: true
-    fail_msg: Media Service Guest paths must be absolute and directory modes must be strings.
+    fail_msg: Media Service inputs must use absolute paths, pinned images, and a private IPv4 listener.
     that:
       - media_guest_directories is sequence
       - media_guest_directories is not string
@@ -13,14 +13,23 @@
       - item.path is match('^/')
       - item.mode is string
       - item.mode is match('^0[0-7]{3}$')
+      - media_guest_compose_path is match('^/')
+      - media_guest_jellyfin_web_config_path is match('^/')
+      - media_guest_listen_address is match('^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)')
+      - media_guest_jellyfin_image is match('^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$')
+      - media_guest_seerr_image is match('^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$')
+      - media_guest_jellyfin_image is not search(':latest$')
+      - media_guest_seerr_image is not search(':latest$')
+      - media_guest_deploy is boolean
+      - media_guest_render_device is match('^/dev/dri/renderD[0-9]+$')
   loop: "{{ media_guest_directories }}"
 
-- name: Create root-owned Media Service runtime directories
+- name: Create Media Service runtime directories
   ansible.builtin.file:
     path: "{{ item.path }}"
     state: directory
-    owner: root
-    group: root
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
     mode: "{{ item.mode }}"
   loop: "{{ media_guest_directories }}"
 
@@ -40,14 +49,10 @@
     system: true
     state: present
 
-- name: Create Jellyfin service account with render access
-  ansible.builtin.user:
-    name: "{{ media_guest_jellyfin_user }}"
-    system: true
-    create_home: false
-    shell: /usr/sbin/nologin
-    groups: render
-    append: true
+- name: Read render group identity
+  ansible.builtin.getent:
+    database: group
+    key: render
 
 - name: Check passed-through render device
   ansible.builtin.stat:
@@ -59,7 +64,7 @@
     quiet: true
     fail_msg: >-
       {{ media_guest_render_device }} is unavailable. Attach and verify the
-      confirmed Proxmox PCI mapping before configuring the Media Service Guest.
+      confirmed Proxmox PCI mapping before configuring the Media Service.
     that:
       - media_guest_render_device_stat.stat.exists
       - media_guest_render_device_stat.stat.ischr
@@ -69,3 +74,45 @@
     path: "{{ media_guest_render_device }}"
     group: render
     mode: '0660'
+
+- name: Render Jellyfin Web configuration
+  ansible.builtin.template:
+    src: jellyfin-web-config.json.j2
+    dest: "{{ media_guest_jellyfin_web_config_path }}"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Render Media Service Docker Compose definition
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ media_guest_compose_path }}"
+    owner: root
+    group: root
+    mode: '0640'
+
+- name: Validate Media Service Docker Compose definition
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ media_guest_compose_path }}"
+      - config
+      - -q
+  changed_when: false
+  when: media_guest_deploy
+
+- name: Start Jellyfin and Seerr
+  community.docker.docker_compose_v2:
+    project_src: "{{ media_guest_compose_path | dirname }}"
+    project_name: media
+    files:
+      - "{{ media_guest_compose_path | basename }}"
+    state: present
+    pull: policy
+    recreate: auto
+    remove_orphans: false
+    wait: true
+    wait_timeout: 180
+  when: media_guest_deploy

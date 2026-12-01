@@ -120,6 +120,12 @@ In the Tailscale admin console, confirm:
 - subnet route `192.168.1.0/24` is approved
 - exit-node capability is approved
 - key expiry is disabled or managed for this router node
+- split DNS sends the restricted `idios` domain to `192.168.1.252`
+
+The split DNS entry lets remote clients resolve private routes such as
+`jellyfin.idios` and `requests.idios` to the LAN proxy. The clients must accept
+Tailscale DNS settings and trust the local certificate authority. Do not place
+the local certificate authority private key on a client.
 
 ### Monitoring checks
 

@@ -19,7 +19,7 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("role: media_guest", playbook)
         self.assertIn("role: node_exporter", playbook)
 
-    def test_media_role_creates_root_owned_directories_and_secret_contract(self):
+    def test_media_role_creates_runtime_directories_and_root_owned_secret(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
         tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
 
@@ -27,7 +27,7 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("owner: root", tasks)
         self.assertIn("group: root", tasks)
         self.assertIn("mode: '0600'", tasks)
-        self.assertNotIn("docker_compose", tasks)
+        self.assertIn("community.docker.docker_compose_v2", tasks)
         self.assertNotIn("provider", defaults.lower())
 
     def test_media_guest_is_a_monitored_docker_host(self):
@@ -46,12 +46,16 @@ class MediaGuestTest(unittest.TestCase):
     def test_media_role_grants_the_jellyfin_group_render_device_access(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
         tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
+        compose = (
+            ROOT / "roles/media_guest/templates/compose.yml.j2"
+        ).read_text()
 
-        self.assertIn("media_guest_jellyfin_user:", defaults)
         self.assertIn("media_guest_render_device:", defaults)
         self.assertIn("group: render", tasks)
-        self.assertIn("groups: render", tasks)
         self.assertIn("media_guest_render_device", tasks)
+        self.assertIn("devices:", compose)
+        self.assertIn("group_add:", compose)
+        self.assertIn("getent_group['render'][1]", compose)
 
     def test_runbook_documents_example_disk_size_and_no_service_start(self):
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
