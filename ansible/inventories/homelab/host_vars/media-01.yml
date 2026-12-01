@@ -9,31 +9,31 @@ backup_source_export_media_enabled: true
 backup_source_export_media_excluded_paths:
   - /etc/media/secrets.env
   - /srv/media
+  - /var/lib/media/jellyfin/cache
 
-# Later Media Service roles can append exact file, directory, or SQLite paths.
-# SQLite mode uses the online backup command instead of copying a live database.
+# The exporter stops the Compose project before collecting these fixed paths.
+# Later roles can append exact file, directory, or SQLite paths.
 backup_source_export_media_sources:
-  - source_path: /opt/compose/media
-    relative_path: configuration/compose
+  - source_path: /opt/compose/media/compose.yml
+    relative_path: configuration/compose.yml
     category: configuration
-    mode: directory
+    mode: file
     required: true
     exclude_paths: []
-  - source_path: /etc/media
-    relative_path: configuration/settings
+  - source_path: /etc/media/jellyfin-web-config.json
+    relative_path: configuration/jellyfin-web-config.json
     category: configuration
-    mode: directory
+    mode: file
     required: true
-    exclude_paths:
-      - /etc/media/secrets.env
-  - source_path: /var/lib/media/databases
-    relative_path: databases
+    exclude_paths: []
+  - source_path: /var/lib/media/jellyfin/config
+    relative_path: jellyfin/config
     category: database
-    mode: sqlite_directory
+    mode: directory
     required: true
     exclude_paths: []
-  - source_path: /var/lib/media/request-history
-    relative_path: request-history
+  - source_path: /var/lib/media/seerr/config
+    relative_path: seerr/config
     category: request-history
     mode: directory
     required: true

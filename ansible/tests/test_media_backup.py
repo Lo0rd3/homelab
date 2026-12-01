@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sqlite3
 import subprocess
 import tarfile
@@ -44,7 +45,10 @@ class MediaBackupTest(unittest.TestCase):
         )[1].split("backup_source_export_media_sources:", 1)[0]
         self.assertIn("- /etc/media/secrets.env", excluded)
         self.assertIn("- /srv/media", excluded)
+        self.assertIn("- /var/lib/media/jellyfin/cache", excluded)
         sources = media_vars.split("backup_source_export_media_sources:", 1)[1]
+        self.assertIn("source_path: /var/lib/media/jellyfin/config", sources)
+        self.assertIn("source_path: /var/lib/media/seerr/config", sources)
         self.assertNotIn("source_path: /srv/media", sources)
         self.assertNotIn("source_path: /etc/media/secrets.env", sources)
 
@@ -57,8 +61,19 @@ class MediaBackupTest(unittest.TestCase):
             history = root / "request-history"
             media = root / "media"
             export_root = root / "exports"
+            command_log = root / "commands.log"
+            fake_bin = root / "bin"
             for path in (compose, settings, databases, history, media, export_root):
                 path.mkdir()
+            fake_bin.mkdir()
+            for command_name in ("docker", "curl"):
+                command = fake_bin / command_name
+                command.write_text(
+                    "#!/bin/sh\n"
+                    f"printf '%s %s\\n' '{command_name}' \"$*\""
+                    f" >> '{command_log}'\n"
+                )
+                command.chmod(0o700)
             (compose / "compose.yml").write_text("services: {}\n")
             (settings / "preferences.yml").write_text("theme: dark\n")
             secret = settings / "secrets.env"
@@ -73,6 +88,14 @@ class MediaBackupTest(unittest.TestCase):
             variables = {
                 "backup_source_export_export_root": str(export_root),
                 "backup_source_export_target_name": "media-01",
+                "backup_source_export_media_compose_path": str(
+                    compose / "compose.yml"
+                ),
+                "backup_source_export_media_compose_project_name": "media",
+                "backup_source_export_media_health_urls": [
+                    "http://192.0.2.1:8096/health",
+                    "http://192.0.2.1:5055/api/v1/settings/public",
+                ],
                 "backup_source_export_media_sources": [
                     {
                         "source_path": str(compose),
@@ -155,6 +178,10 @@ class MediaBackupTest(unittest.TestCase):
                 check=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                env={
+                    **os.environ,
+                    "PATH": f"{fake_bin}:{os.environ['PATH']}",
+                },
             )
             with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
                 members = {
@@ -167,6 +194,11 @@ class MediaBackupTest(unittest.TestCase):
                 self.assertIn("request-history/requests.json", members)
                 self.assertNotIn("configuration/settings/secrets.env", members)
                 self.assertFalse(any("movie.mkv" in member for member in members))
+            commands = command_log.read_text()
+            self.assertIn("docker compose", commands)
+            self.assertIn(" stop", commands)
+            self.assertIn(" up -d", commands)
+            self.assertEqual(commands.count("curl "), 2)
 
     def test_runbook_documents_restore_prerequisites_and_validation(self):
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()

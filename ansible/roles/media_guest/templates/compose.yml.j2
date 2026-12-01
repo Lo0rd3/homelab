@@ -1,0 +1,52 @@
+---
+services:
+  jellyfin:
+    image: "{{ media_guest_jellyfin_image }}"
+    restart: unless-stopped
+    env_file:
+      - "{{ media_guest_runtime_secret_file }}"
+    environment:
+      TZ: "{{ media_guest_timezone }}"
+      JELLYFIN_PublishedServerUrl: https://jellyfin.idios
+    ports:
+      - "{{ media_guest_listen_address }}:{{ media_guest_jellyfin_port }}:8096"
+    volumes:
+      - /var/lib/media/jellyfin/config:/config
+      - /var/lib/media/jellyfin/cache:/cache
+      - /srv/media/library:/media:ro
+      - "{{ media_guest_jellyfin_web_config_path }}:/jellyfin/jellyfin-web/config.json:ro"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8096/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  seerr:
+    image: "{{ media_guest_seerr_image }}"
+    restart: unless-stopped
+    init: true
+    env_file:
+      - "{{ media_guest_runtime_secret_file }}"
+    environment:
+      TZ: "{{ media_guest_timezone }}"
+      PORT: "5055"
+      LOG_LEVEL: info
+    ports:
+      - "{{ media_guest_listen_address }}:{{ media_guest_seerr_port }}:5055"
+    volumes:
+      - /var/lib/media/seerr/config:/app/config
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/settings/public || exit 1
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

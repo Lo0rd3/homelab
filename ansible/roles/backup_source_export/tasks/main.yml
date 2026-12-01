@@ -51,6 +51,11 @@
       - backup_source_export_media_excluded_paths is not string
       - backup_source_export_media_required_packages is sequence
       - backup_source_export_media_required_packages is not string
+      - backup_source_export_media_compose_path is match('^/[A-Za-z0-9._/-]+$')
+      - backup_source_export_media_compose_path is not search('(^|/)\.\.(/|$)')
+      - backup_source_export_media_compose_project_name is match('^[a-z0-9][a-z0-9_-]*$')
+      - backup_source_export_media_health_urls is sequence
+      - backup_source_export_media_health_urls is not string
 
 - name: Validate declared backup export sources
   ansible.builtin.assert:
@@ -94,6 +99,16 @@
       - item is match('^/[A-Za-z0-9._/-]+$')
       - item is not search('(^|/)\.\.(/|$)')
   loop: "{{ backup_source_export_media_excluded_paths }}"
+  when: backup_source_export_media_enabled
+
+- name: Validate Media Service health URLs
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Media Service health checks must use fixed HTTP or HTTPS URLs.
+    that:
+      - item is string
+      - item is match('^https?://[A-Za-z0-9._:-]+/[A-Za-z0-9._/?=&-]*$')
+  loop: "{{ backup_source_export_media_health_urls }}"
   when: backup_source_export_media_enabled
 
 - name: Validate Media Service backup sources

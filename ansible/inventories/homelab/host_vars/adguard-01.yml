@@ -11,12 +11,18 @@ adguard_archive_sha256: 'c48f4a43000665484c5ec28177de11a004759b620dae8f77b2aabef
 node_exporter_web_listen_host: 0.0.0.0
 adguard_api_url: http://192.168.1.252
 
-# Keep the Android-compatible Vaultwarden hostname on the LAN proxy.
+# Resolve private service names through the LAN proxy.
 adguard_dns_rewrites:
   - domain: proxmox.idios
     answer: 192.168.1.3
     enabled: true
   - domain: adguard.idios
+    answer: 192.168.1.3
+    enabled: true
+  - domain: jellyfin.idios
+    answer: 192.168.1.3
+    enabled: true
+  - domain: requests.idios
     answer: 192.168.1.3
     enabled: true
   - domain: vault.idios
