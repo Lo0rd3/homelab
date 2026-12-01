@@ -1,0 +1,13 @@
+[Unit]
+Description=Review and apply Media Service retention policy
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart={{ media_retention_script }} --secrets {{ media_retention_secrets }} --metrics {{ media_retention_metrics }}
+User=root
+Group=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths={{ media_retention_state_directory }} /var/lib/node_exporter/textfile_collector

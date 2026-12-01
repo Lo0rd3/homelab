@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Media Service retention review
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=15m
+
+[Install]
+WantedBy=timers.target

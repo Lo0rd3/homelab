@@ -237,6 +237,53 @@ The exporter rejects `/etc/media/secrets.env`, `/srv/media`,
 Service backup therefore contains no runtime secrets, replaceable media files,
 or Jellyfin cache files. Supply runtime secrets separately after a Rebuild.
 
+## Retention review and activation
+
+The daily `homelab-media-retention.timer` starts in report mode. Its first run
+creates durable state at `/var/lib/media-retention/state.json`. It keeps
+report-only mode for at least seven days from that run. Review
+`/var/lib/media-retention/report.json` each day and confirm each candidate path
+against Jellyfin and the Sonarr or Radarr record. The report and state are not
+included in the Service backup.
+
+Before approval, confirm the `JELLYFIN_API_KEY` entry in
+`/etc/media/secrets.env` is a Jellyfin API key and that both Servarr keys are
+present. Then explicitly activate retention on `media-01`:
+
+```bash
+sudo /usr/local/sbin/homelab-media-retention --activate
+```
+
+Activation is stored in the durable state file. Do not edit that file by hand.
+The next daily run can delete candidates only after the seven-day report
+period. Each candidate must be marked watched by every Jellyfin account, with
+no account inactivity cutoff, and remain watched for five days. The policy
+keeps requested seasons and a complete season before and after the requested
+season range when those seasons exist. It sends file removals through the
+Radarr movie-file and Sonarr episode-file APIs. It does not call `rm` or unlink
+media directly.
+
+The atomic textfile metric
+`/var/lib/node_exporter/textfile_collector/media_retention.prom` reports mode,
+failures, deletions, and the last success and failure timestamps. Check
+`homelab_media_retention_failure_state` in Grafana after each run.
+
+## Incorrect deletion recovery
+
+Media files are excluded from Service backups and cannot be recovered from
+Backblaze snapshots. Stop the retention timer immediately:
+
+```bash
+sudo systemctl disable --now homelab-media-retention.timer
+```
+
+Record the deleted path and Arr record ID from the retention report or
+application logs. Restore the media from an independent media backup if one
+exists. Otherwise reacquire it through the approved Sonarr or Radarr library
+workflow. Re-add the title and verify its path and playback in Jellyfin.
+Review the requested-season buffer and report candidates before re-enabling the
+timer. Do not attempt to restore media from the central Service backup.
+
 `backup-01` publishes last-success and last-failure timestamps with
 `target="media-01"` through node exporter's textfile collector. Prometheus
 records backup age and failure state and applies the standard missing, failed,
