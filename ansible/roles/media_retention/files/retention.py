@@ -24,6 +24,15 @@ def is_eligible(item):
     )
 
 
+def eligibility_record(dates, account_ids, now):
+    return {
+        "watched_by": dates,
+        "accounts": account_ids,
+        "watched_at": max(dates.values(), default=0),
+        "now": now,
+    }
+
+
 def seasons_outside_buffer(seasons, full_seasons):
     requested = sorted(
         number for number, season in seasons.items() if season["requested"]
@@ -149,9 +158,7 @@ def plan_deletions(watched, accounts, movies, episode_files, series, now):
         if not media_file:
             continue
         dates = watched.get(media_file["path"], {})
-        item = {"watched_by": dates, "accounts": account_ids,
-                "watched_at": max(dates.values(), default=0), "now": now}
-        if is_eligible(item):
+        if is_eligible(eligibility_record(dates, account_ids, now)):
             plan.append(("movie", media_file["id"], media_file["path"]))
     series_by_id = {item["id"]: item for item in series}
     grouped = {}
@@ -180,9 +187,7 @@ def plan_deletions(watched, accounts, movies, episode_files, series, now):
             if media_file["seasonNumber"] not in removable:
                 continue
             dates = watched.get(media_file["path"], {})
-            item = {"watched_by": dates, "accounts": account_ids,
-                    "watched_at": max(dates.values(), default=0), "now": now}
-            if is_eligible(item):
+            if is_eligible(eligibility_record(dates, account_ids, now)):
                 plan.append(("episode", media_file["id"], media_file["path"]))
     return plan
 

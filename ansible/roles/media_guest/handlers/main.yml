@@ -1,0 +1,7 @@
+---
+- name: Restart Media Service reverse proxy firewall
+  ansible.builtin.systemd_service:
+    name: "{{ media_guest_access_service_name }}"
+    daemon_reload: true
+    enabled: true
+    state: restarted

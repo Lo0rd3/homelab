@@ -1,13 +1,14 @@
 # Media Service
 
-`media-01` is a Debian 12 Docker VM at `192.168.1.6`. It runs Jellyfin, Seerr,
-Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and qBittorrent. Nginx provides the
-private HTTPS routes:
+`media-01` is a Debian 12 VM with Docker at `192.168.1.6`. It runs Jellyfin,
+Seerr, Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and qBittorrent. Nginx
+provides the private HTTPS routes:
 
 - `https://jellyfin.idios` for playback
 - `https://requests.idios` for media requests
-- `https://sonarr.idios`, `https://radarr.idios`, `https://prowlarr.idios`, and
-  `https://bazarr.idios` for administration
+- `https://sonarr.idios`, `https://radarr.idios`, `https://prowlarr.idios`,
+  `https://bazarr.idios`, `https://sabnzbd.idios`, and
+  `https://qbittorrent.idios` for administration
 
 Terraform assigns VM ID 102, four virtual CPU cores, 8 GiB of RAM, a 32 GiB
 system disk, and a separate media disk on the Proxmox `media` datastore. The
@@ -20,10 +21,12 @@ The Guest receives the approved Intel GPU through the
 
 ## Private access model
 
-The containers bind to the Guest's private address, `192.168.1.6`. AdGuard
+The Docker services bind to the Guest's private address, `192.168.1.6`. AdGuard
 resolves the `.idios` names to the private proxy address, `192.168.1.3`. The
-proxy has no public address in Tracked configuration. The four administration
+proxy has no public address in Tracked configuration. The six administration
 routes require both Nginx basic authentication and each application's login.
+The Guest firewall drops direct requests to published service ports unless they
+come from the proxy. Its systemd unit installs these rules before Docker starts.
 
 Do not create public DNS records, router port forwards, or public proxy routes
 for these names. Tailscale clients reach the same private proxy through the
@@ -47,7 +50,7 @@ Ansible creates these paths:
 Provision `/etc/media/secrets.env` on the guest outside Git. Set `root:root`
 ownership and mode `0600`. Ansible checks these permissions but does not
 populate the file. The Sonarr and Radarr keys enter only their applicable
-containers. Jellyfin and Seerr do not receive these keys. The retention service
+services. Jellyfin and Seerr do not receive these keys. The retention service
 reads the Jellyfin, Sonarr, and Radarr keys from this file. Application data is
 Operator-managed data.
 
@@ -78,7 +81,7 @@ disk. Confirm the disk identity before formatting it or adding media.
 
    The exact variable names are required. Set ownership to `root:root` and
    mode to `0600`. Do not reuse or commit the keys. The playbook stops before
-   container startup when Compose cannot read the Sonarr or Radarr keys. The
+   Compose startup when Compose cannot read the Sonarr or Radarr keys. The
    daily retention service also needs the Jellyfin key and the three APIs
    available on the guest when it runs.
 7. Apply the Media Service:
@@ -247,25 +250,29 @@ and 2 yearly snapshots. The restricted source account accepts one pinned key
 from `backup-01` and can only run the root-owned fixed exporter. It cannot
 select a path or remote command.
 
-The fixed exporter stops the Media Service Compose project before it reads
-Operator-managed data. It restarts Jellyfin and Seerr and requires both health
-checks to pass before it publishes the Service backup. The source list includes:
+The fixed exporter stops both Media Service Compose projects before it reads
+Operator-managed data. It restarts both projects and requires the Jellyfin and
+Seerr health checks to pass before it publishes the Service backup. The source
+list includes:
 
 - `/opt/compose/media/compose.yml`
+- `/opt/compose/media-library/compose.yml`
 - `/etc/media/jellyfin-web-config.json`
 - `/var/lib/media/jellyfin/config`, including Jellyfin configuration and
   databases
 - `/var/lib/media/seerr/config`, including Seerr configuration, databases, and
   request history
+- `/srv/media-config/sonarr`, `/srv/media-config/radarr`,
+  `/srv/media-config/prowlarr`, `/srv/media-config/bazarr`,
+  `/srv/media-config/sabnzbd`, and `/srv/media-config/qbittorrent`, including
+  application configuration and databases
 
-Later Media Service roles can add exact paths through
-`backup_source_export_media_sources`. Use `sqlite` mode for one live SQLite
+The exporter stops the library-services project before collecting those six
+configuration directories. Use `sqlite` mode for one live SQLite
 database or `sqlite_directory` for a directory that contains only SQLite
 databases. Both modes use SQLite's online backup command. File and directory
 modes are available for configuration and non-database request-history
-formats. Sonarr and Radarr configuration is not in the current backup source
-list. Record monitored series and films as Operator-managed data before a
-Rebuild.
+formats. The request-history source includes Seerr's database.
 
 The exporter rejects `/etc/media/secrets.env`, `/srv/media`,
 `/var/lib/media/jellyfin/cache`, and any path below them as a source. The
@@ -391,7 +398,7 @@ remain on, or be reacquired onto, the media disk.
 Node exporter listens on port `9100`, and cAdvisor listens on
 `192.168.1.6:8080` for Prometheus on `monitoring-01`. Do not expose either
 metric endpoint outside the homelab LAN. cAdvisor starts as a separate Compose
-project at `/opt/compose/cadvisor`; it does not start any media container.
+project at `/opt/compose/cadvisor`; it does not start any Media Service.
 
 ## Offline validation
 

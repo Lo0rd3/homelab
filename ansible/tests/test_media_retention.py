@@ -43,6 +43,35 @@ class MediaRetentionTest(unittest.TestCase):
                    "watched_at": 0, "now": 10 * 86400}
         self.assertFalse(retention.is_eligible(episode))
 
+    def test_plan_deletions_uses_shared_eligibility_for_movies_and_episodes(self):
+        watched = {
+            "/data/movies/film.mkv": {"a": 0},
+            "/data/tv/show/s01e01.mkv": {"a": 0},
+        }
+        accounts = [{"Id": "a"}]
+        movies = [{"movieFile": {"id": 1, "path": "/data/movies/film.mkv"}}]
+        episode_files = [{
+            "id": 2, "path": "/data/tv/show/s01e01.mkv", "seriesId": 3,
+            "seasonNumber": 1, "episodeIds": [4],
+        }]
+        series = [{
+            "id": 3,
+            "seasons": [{
+                "seasonNumber": 1, "monitored": False,
+                "statistics": {"episodeCount": 1, "episodeFileCount": 1},
+            }],
+        }]
+
+        self.assertEqual(
+            retention.plan_deletions(
+                watched, accounts, movies, episode_files, series, 5 * 86400
+            ),
+            [
+                ("movie", 1, "/data/movies/film.mkv"),
+                ("episode", 2, "/data/tv/show/s01e01.mkv"),
+            ],
+        )
+
     def test_series_keeps_a_full_season_before_later_requested_start_season(self):
         seasons = {
             1: {"episode_ids": {1, 2, 3}, "requested": False},

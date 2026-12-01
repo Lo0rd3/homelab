@@ -30,6 +30,18 @@ media_guest_runtime_secret_file: /etc/media/secrets.env
 media_guest_compose_path: /opt/compose/media/compose.yml
 media_guest_jellyfin_web_config_path: /etc/media/jellyfin-web-config.json
 media_guest_listen_address: 192.168.1.6
+media_guest_proxy_address: 192.168.1.3
+media_guest_published_ports:
+  - 8096
+  - 5055
+  - 8989
+  - 7878
+  - 9696
+  - 6767
+  - 8085
+  - 8086
+media_guest_access_script_path: /usr/local/sbin/homelab-media-proxy-firewall
+media_guest_access_service_name: homelab-media-proxy-firewall.service
 media_guest_jellyfin_port: 8096
 media_guest_seerr_port: 5055
 media_guest_jellyfin_image: jellyfin/jellyfin:12.0.0
