@@ -61,6 +61,7 @@ Git. Use external variables or host-side secret files.
 | Reverse proxy | `proxy-01` | VM | [`proxy.yml`](ansible/playbooks/proxy.yml) | [`proxy-01.md`](docs/runbooks/proxy-01.md) |
 | Vaultwarden | `vaultwarden-01` | VM | [`vaultwarden.yml`](ansible/playbooks/vaultwarden.yml) | [`vaultwarden-migration.md`](docs/runbooks/vaultwarden-migration.md) |
 | Central backup | `backup-01` | VM | [`backup.yml`](ansible/playbooks/backup.yml) | [`backup-01.md`](docs/runbooks/backup-01.md) |
+| Media | `media-01` | VM | [`media.yml`](ansible/playbooks/media.yml) | [`media-01.md`](docs/runbooks/media-01.md) |
 
 Use [manual recovery](docs/runbooks/manual-recovery.md) for a full rebuild or a
 service restore. `site.yml` is not a complete rebuild entrypoint.

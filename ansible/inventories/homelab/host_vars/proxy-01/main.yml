@@ -33,6 +33,14 @@ nginx_vhosts:
   - server_name: adguard.idios
     upstream_url: http://192.168.1.252
 
+  - server_name: jellyfin.idios
+    upstream_url: http://192.168.1.6:8096
+    websocket: true
+
+  - server_name: requests.idios
+    upstream_url: http://192.168.1.6:5055
+    websocket: true
+
   # Preserve the familiar LAN name while keeping one Android-compatible
   # Vaultwarden origin. AdGuard resolves the redirect target to this proxy.
   - server_name: vault.idios
