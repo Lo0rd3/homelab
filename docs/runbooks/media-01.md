@@ -34,6 +34,7 @@ Ansible creates these paths:
 - `/var/lib/media/seerr` for Seerr configuration
 - `/srv/media/library` for media mounted read-only in Jellyfin
 - `/etc/media/secrets.env` for runtime secrets
+- `/var/lib/node_exporter/textfile_collector` for Media Service metrics
 
 Ansible keeps `/etc/media/secrets.env` outside Git with `root:root` ownership
 and mode `0600`. Supply future container secrets through an approved external
@@ -79,6 +80,8 @@ been confirmed.
 The Media Service playbook starts Jellyfin and Seerr. It does not start
 acquisition services. It requires `/dev/dri/renderD128`, grants the Guest's
 `render` group access, and passes the device and group ID to Jellyfin.
+The playbook also starts cAdvisor as a separate Compose project at
+`/opt/compose/cadvisor`.
 
 ## Application bootstrap
 
@@ -143,6 +146,11 @@ curl -I https://requests.idios
 Both names must resolve to `192.168.1.3`. If resolution works but HTTPS trust
 fails, install the same public local certificate authority used by LAN clients.
 
+Node exporter listens on port `9100`, and cAdvisor listens on
+`192.168.1.6:8080` for Prometheus on `monitoring-01`. Do not expose either
+metric endpoint outside the homelab LAN. cAdvisor starts as a separate Compose
+project at `/opt/compose/cadvisor`; it does not start any media container.
+
 ## Offline validation
 
 From `terraform/`:
@@ -176,6 +184,7 @@ After an approved apply, verify on `media-01`:
 sudo docker compose -f /opt/compose/media/compose.yml ps
 sudo docker compose -f /opt/compose/media/compose.yml exec jellyfin \
   test -r /dev/dri/renderD128
+sudo docker compose -f /opt/compose/cadvisor/compose.yml ps
 curl -fsS http://192.168.1.6:8096/health
 curl -fsS http://192.168.1.6:5055/api/v1/settings/public >/dev/null
 ```
@@ -199,6 +208,7 @@ Confirm these application behaviors:
 - An imported Jellyfin user can sign in to Seerr.
 - Seerr's playback action opens `https://jellyfin.idios`.
 - Prometheus reports `192.168.1.6:9100` as up.
+- Prometheus reports `192.168.1.6:8080` as up.
 
 Also confirm that neither hostname has public DNS and no router forwards ports
 443, 8096, or 5055 to the Media Service.

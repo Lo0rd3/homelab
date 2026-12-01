@@ -154,15 +154,21 @@ After the Guest starts, run the Media Service playbook. Then verify inside
 ```bash
 lspci -nn | grep -E 'VGA compatible controller|Display controller'
 ls -l /dev/dri/renderD128
-id jellyfin
-sudo -u jellyfin test -r /dev/dri/renderD128
 ```
 
-The render device must exist with group `render`. The `jellyfin` account must
-belong to that group and must be able to read the device. When the Jellyfin
-Service configuration is added, map `/dev/dri/renderD128` into its container,
-add the Guest's `render` group ID, and select Intel Quick Sync with
-`/dev/dri/renderD128` in Jellyfin's playback transcoding settings.
+Check Jellyfin's access inside the container. Its account exists inside the
+container, not as a Guest account:
+
+```bash
+sudo docker compose -f /opt/compose/media/compose.yml exec jellyfin id
+sudo docker compose -f /opt/compose/media/compose.yml exec jellyfin \
+  test -r /dev/dri/renderD128
+```
+
+The render device must exist with group `render`. The Jellyfin container must
+receive the Guest's `render` group ID and must be able to read the device.
+Select Intel Quick Sync with `/dev/dri/renderD128` in Jellyfin's playback
+transcoding settings.
 
 ## Rollback
 

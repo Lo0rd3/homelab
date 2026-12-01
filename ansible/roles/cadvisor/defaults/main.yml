@@ -1,0 +1,10 @@
+---
+cadvisor_compose_project_src: /opt/compose/cadvisor
+cadvisor_compose_file_name: compose.yml
+cadvisor_compose_project_name: cadvisor
+cadvisor_image: gcr.io/cadvisor/cadvisor
+cadvisor_image_tag: v0.49.1
+cadvisor_listen_address: 127.0.0.1
+cadvisor_listen_port: 8080
+cadvisor_restart_policy: unless-stopped
+cadvisor_compose_deploy: true

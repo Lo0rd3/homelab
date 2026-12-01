@@ -105,6 +105,35 @@
   tags:
     - preflight
 
+- name: Read every device in the selected IOMMU group
+  ansible.builtin.command:
+    argv:
+      - find
+      - "{{ proxmox_gpu_actual_iommu_group.stdout }}/devices"
+      - -mindepth
+      - "1"
+      - -maxdepth
+      - "1"
+      - -printf
+      - "%f\n"
+  changed_when: false
+  register: proxmox_gpu_group_devices
+  when: proxmox_gpu_create_mapping | bool
+  tags:
+    - preflight
+
+- name: Verify selected GPU is isolated in its IOMMU group
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      The selected GPU shares its IOMMU group with another PCI device. Do not
+      create a mapping until the group contains only the confirmed GPU.
+    that:
+      - proxmox_gpu_group_devices.stdout_lines == [proxmox_gpu_pci_address]
+  when: proxmox_gpu_create_mapping | bool
+  tags:
+    - preflight
+
 - name: Read selected GPU subsystem vendor
   ansible.builtin.command:
     argv:

@@ -53,6 +53,17 @@ class ProxmoxGpuPassthroughTest(unittest.TestCase):
             tasks.index("name: Configure VFIO modules"),
         )
 
+    def test_role_refuses_a_shared_iommu_group_before_creating_a_mapping(self):
+        tasks = (ROOT / "roles/proxmox_gpu_passthrough/tasks/main.yml").read_text()
+
+        self.assertIn("Read every device in the selected IOMMU group", tasks)
+        self.assertIn("Verify selected GPU is isolated in its IOMMU group", tasks)
+        self.assertIn("proxmox_gpu_group_devices.stdout_lines == [proxmox_gpu_pci_address]", tasks)
+        self.assertLess(
+            tasks.index("name: Verify selected GPU is isolated in its IOMMU group"),
+            tasks.index("name: Create named PCI resource mapping"),
+        )
+
     def test_role_configures_iommu_vfio_and_named_pci_mapping(self):
         tasks = (ROOT / "roles/proxmox_gpu_passthrough/tasks/main.yml").read_text()
         handlers = (

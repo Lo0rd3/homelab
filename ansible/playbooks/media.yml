@@ -1,5 +1,5 @@
 ---
-- name: Configure the Media Service Guest foundation
+- name: Configure the Media Service
   hosts: media
   become: true
   gather_facts: true
@@ -8,3 +8,4 @@
     - role: docker
     - role: media_guest
     - role: node_exporter
+    - role: cadvisor

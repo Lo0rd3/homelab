@@ -16,6 +16,8 @@ media_guest_directories:
     mode: '0750'
   - path: /etc/media
     mode: '0700'
+  - path: /var/lib/node_exporter/textfile_collector
+    mode: '0755'
 media_guest_runtime_secret_file: /etc/media/secrets.env
 media_guest_compose_path: /opt/compose/media/compose.yml
 media_guest_jellyfin_web_config_path: /etc/media/jellyfin-web-config.json
