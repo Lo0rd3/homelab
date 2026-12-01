@@ -5,4 +5,3 @@ node_exporter_extra_flags:
   - --collector.textfile.directory=/var/lib/node_exporter/textfile_collector
 
 cadvisor_listen_address: 192.168.1.6
-
