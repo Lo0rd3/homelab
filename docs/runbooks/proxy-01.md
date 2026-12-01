@@ -17,6 +17,8 @@ I expect this host to be:
 Tracked proxy routes in repo:
 - `proxmox.idios` → `https://192.168.1.1:8006`
 - `adguard.idios` → `http://192.168.1.252`
+- `jellyfin.idios` → `http://192.168.1.6:8096`
+- `requests.idios` → `http://192.168.1.6:5055`
 
 Additional configured upstreams:
 - `vault.idios` → redirects to `https://lo0orde.duckdns.org`
@@ -109,6 +111,8 @@ sudo nginx -t
 systemctl status nginx --no-pager
 curl -kI -H 'Host: proxmox.idios' https://127.0.0.1/
 curl -kI -H 'Host: adguard.idios' https://127.0.0.1/
+curl -kI -H 'Host: jellyfin.idios' https://127.0.0.1/
+curl -kI -H 'Host: requests.idios' https://127.0.0.1/
 curl -kI -H 'Host: vault.idios' https://127.0.0.1/
 curl -fsS http://127.0.0.1:9100/metrics >/dev/null
 ```
@@ -119,6 +123,8 @@ Confirm your local DNS resolves the `.idios` names to `192.168.1.3`, then open:
 - `https://proxmox.idios`
 - `https://adguard.idios`
 - `https://vault.idios`
+- `https://jellyfin.idios`
+- `https://requests.idios`
 
 ### Monitoring checks
 

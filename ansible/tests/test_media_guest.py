@@ -19,7 +19,7 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("role: media_guest", playbook)
         self.assertIn("role: node_exporter", playbook)
 
-    def test_media_role_creates_root_owned_directories_and_secret_contract(self):
+    def test_media_role_creates_runtime_directories_and_root_owned_secret(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
         tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
 
@@ -27,7 +27,7 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("owner: root", tasks)
         self.assertIn("group: root", tasks)
         self.assertIn("mode: '0600'", tasks)
-        self.assertNotIn("docker_compose", tasks)
+        self.assertIn("community.docker.docker_compose_v2", tasks)
         self.assertNotIn("provider", defaults.lower())
 
     def test_media_guest_is_a_monitored_docker_host(self):
