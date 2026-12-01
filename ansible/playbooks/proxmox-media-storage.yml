@@ -1,0 +1,6 @@
+---
+- name: Prepare dedicated media storage on the Proxmox host
+  hosts: proxmox_hosts
+  become: true
+  roles:
+    - role: proxmox_media_storage
