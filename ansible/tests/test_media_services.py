@@ -39,7 +39,8 @@ class MediaServicesTest(unittest.TestCase):
         defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
 
-        for hostname in ("sonarr.idios", "radarr.idios", "prowlarr.idios", "bazarr.idios"):
+        for hostname in ("sonarr.idios", "radarr.idios", "prowlarr.idios",
+                         "bazarr.idios", "sabnzbd.idios", "qbittorrent.idios"):
             self.assertIn(f"domain: {hostname}", adguard)
             self.assertIn(f"server_name: {hostname}", proxy)
         self.assertIn("auth_basic", template)
@@ -53,6 +54,19 @@ class MediaServicesTest(unittest.TestCase):
         self.assertIn("htpasswd", runbook)
         self.assertIn("application's own login", runbook)
         self.assertIn("Portuguese (Portugal)", runbook)
+        proxy_admin_routes = proxy.split("nginx_vhosts:", 1)[1]
+        for hostname in ("sonarr.idios", "radarr.idios", "prowlarr.idios",
+                         "bazarr.idios", "sabnzbd.idios", "qbittorrent.idios"):
+            route = proxy_admin_routes.split(f"server_name: {hostname}", 1)[1]
+            route = route.split("- server_name:", 1)[0]
+            self.assertIn("auth_basic: true", route)
+            self.assertIn("auth_basic_user_file:", route)
+        firewall = (
+            ROOT / "roles/media_guest/templates/media-proxy-firewall.sh.j2"
+        ).read_text()
+        self.assertIn("DOCKER-USER", firewall)
+        self.assertIn("{{ media_guest_proxy_address }}", firewall)
+        self.assertIn("172.16.0.0/12", firewall)
 
     def test_media_role_deploys_pinned_private_jellyfin_and_seerr_services(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
