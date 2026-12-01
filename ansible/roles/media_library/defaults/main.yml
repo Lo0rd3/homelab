@@ -9,12 +9,23 @@ media_library_uid: 1000
 media_library_gid: 1000
 media_library_sonarr_image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls5
 media_library_radarr_image: lscr.io/linuxserver/radarr:6.4.4.10685-ls326
+media_library_prowlarr_image: lscr.io/linuxserver/prowlarr:2.3.0.5236-ls126
+media_library_bazarr_image: lscr.io/linuxserver/bazarr:1.5.3-ls304
+media_library_sabnzbd_image: lscr.io/linuxserver/sabnzbd:4.5.5-ls230
+media_library_qbittorrent_image: lscr.io/linuxserver/qbittorrent:5.1.2-r2-ls405
+media_library_listen_address: 192.168.1.6
 media_library_sonarr_port: 8989
 media_library_radarr_port: 7878
+media_library_prowlarr_port: 9696
+media_library_bazarr_port: 6767
+media_library_sabnzbd_port: 8085
+media_library_qbittorrent_port: 8086
 media_library_timezone: Etc/UTC
 media_library_deploy: true
 media_library_require_data_mount: true
 
+# Add authorized application settings through each service interface. Do not put
+# accounts, sources, providers, trackers, or credentials in tracked configuration.
 # Every import source and destination is below one filesystem root. Docker sees
 # the same root as /data, so completed-download imports can use hard links.
 media_library_directories:
@@ -26,6 +37,10 @@ media_library_directories:
   - /srv/media-config
   - /srv/media-config/sonarr
   - /srv/media-config/radarr
+  - /srv/media-config/prowlarr
+  - /srv/media-config/bazarr
+  - /srv/media-config/sabnzbd
+  - /srv/media-config/qbittorrent
 
 # Jellyfin should receive only these paths. The incomplete staging directory is
 # outside both libraries.

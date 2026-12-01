@@ -7,6 +7,53 @@ REPO_ROOT = ROOT.parent
 
 
 class MediaServicesTest(unittest.TestCase):
+    def test_acquisition_and_subtitle_services_are_pinned_and_unconfigured(self):
+        defaults = (
+            ROOT / "roles/media_library/defaults/main.yml"
+        ).read_text()
+        compose = (
+            ROOT / "roles/media_library/templates/compose.yml.j2"
+        ).read_text()
+
+        for service in ("prowlarr", "bazarr", "sabnzbd", "qbittorrent"):
+            self.assertIn(f"media_library_{service}_image:", defaults)
+            self.assertRegex(defaults, rf"media_library_{service}_image: [^\s]+:[0-9][^\s]*")
+            self.assertIn(f"  {service}:", compose)
+        for forbidden in ("provider", "indexer", "tracker", "account", "credential"):
+            self.assertNotIn(forbidden, compose.lower())
+        self.assertIn("media_library_listen_address }}:", compose)
+        self.assertNotIn("0.0.0.0:", compose)
+        self.assertNotIn("latest", defaults)
+
+    def test_private_admin_routes_require_basic_auth_and_app_login(self):
+        adguard = (
+            ROOT / "inventories/homelab/host_vars/adguard-01.yml"
+        ).read_text()
+        proxy = (
+            ROOT / "inventories/homelab/host_vars/proxy-01/main.yml"
+        ).read_text()
+        template = (
+            ROOT / "roles/nginx/templates/reverse-proxy.conf.j2"
+        ).read_text()
+        nginx_tasks = (ROOT / "roles/nginx/tasks/main.yml").read_text()
+        defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
+        runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
+
+        for hostname in ("sonarr.idios", "radarr.idios", "prowlarr.idios", "bazarr.idios"):
+            self.assertIn(f"domain: {hostname}", adguard)
+            self.assertIn(f"server_name: {hostname}", proxy)
+        self.assertIn("auth_basic", template)
+        self.assertIn("auth_basic_user_file", template)
+        self.assertIn("deny all", template)
+        self.assertIn("100.64.0.0/10", proxy)
+        self.assertIn("192.168.1.0/24", proxy)
+        self.assertIn("root-owned external Nginx basic-auth files", nginx_tasks)
+        self.assertIn("authorized application settings", defaults)
+        self.assertIn("root:root", runbook)
+        self.assertIn("htpasswd", runbook)
+        self.assertIn("application's own login", runbook)
+        self.assertIn("Portuguese (Portugal)", runbook)
+
     def test_media_role_deploys_pinned_private_jellyfin_and_seerr_services(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
         tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()

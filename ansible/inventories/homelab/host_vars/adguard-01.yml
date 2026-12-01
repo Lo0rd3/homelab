@@ -25,6 +25,18 @@ adguard_dns_rewrites:
   - domain: requests.idios
     answer: 192.168.1.3
     enabled: true
+  - domain: sonarr.idios
+    answer: 192.168.1.3
+    enabled: true
+  - domain: radarr.idios
+    answer: 192.168.1.3
+    enabled: true
+  - domain: prowlarr.idios
+    answer: 192.168.1.3
+    enabled: true
+  - domain: bazarr.idios
+    answer: 192.168.1.3
+    enabled: true
   - domain: vault.idios
     answer: 192.168.1.3
     enabled: true

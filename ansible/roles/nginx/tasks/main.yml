@@ -38,6 +38,35 @@
         nginx_vhosts | selectattr('tls_private_key_path', 'defined') |
         map(attribute='tls_private_key_path') | select('match', '^/') | list | length
         == nginx_vhosts | selectattr('tls_private_key_path', 'defined') | list | length
+      - >-
+        nginx_vhosts | selectattr('auth_basic', 'defined') |
+        rejectattr('auth_basic', 'equalto', true) | list | length == 0
+      - >-
+        nginx_vhosts | selectattr('auth_basic', 'defined') |
+        map(attribute='auth_basic_user_file') | select('match', '^/') | list | length
+        == nginx_vhosts | selectattr('auth_basic', 'defined') | list | length
+
+- name: Check external Nginx basic-auth files exist
+  ansible.builtin.stat:
+    path: "{{ item.auth_basic_user_file }}"
+  loop: "{{ nginx_vhosts | selectattr('auth_basic', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.server_name }}"
+  register: nginx_auth_file_stats
+
+- name: Require root-owned external Nginx basic-auth files
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Install each htpasswd file on the proxy Guest outside Tracked configuration.
+    that:
+      - item.stat.exists
+      - item.stat.isreg
+      - item.stat.pw_name == 'root'
+      - item.stat.gr_name == 'www-data'
+      - item.stat.mode == '0640'
+  loop: "{{ nginx_auth_file_stats.results }}"
+  loop_control:
+    label: "{{ item.item.server_name }}"
 
 - name: Ensure Nginx TLS secrets directory exists
   ansible.builtin.file:

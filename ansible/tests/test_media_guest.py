@@ -71,9 +71,9 @@ class MediaGuestTest(unittest.TestCase):
             defaults,
             r"media_library_radarr_image: [^\s]+:[0-9][^\s]*",
         )
-        self.assertEqual(compose.count("{{ media_library_data_root }}:/data"), 2)
+        self.assertEqual(compose.count("{{ media_library_data_root }}:/data"), 3)
         self.assertNotIn("/data/downloads/incomplete:/", compose)
-        self.assertIn("127.0.0.1:", compose)
+        self.assertIn("media_library_listen_address }}:", compose)
         self.assertIn(
             "media_library_compose_directory: /opt/compose/media-library",
             defaults,

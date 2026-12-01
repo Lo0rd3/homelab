@@ -1,10 +1,13 @@
 # Media Service
 
-`media-01` is a Debian 12 Docker VM at `192.168.1.6`. It runs Jellyfin and
-Seerr. Nginx provides the private HTTPS routes:
+`media-01` is a Debian 12 Docker VM at `192.168.1.6`. It runs Jellyfin, Seerr,
+Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and qBittorrent. Nginx provides the
+private HTTPS routes:
 
 - `https://jellyfin.idios` for playback
 - `https://requests.idios` for media requests
+- `https://sonarr.idios`, `https://radarr.idios`, `https://prowlarr.idios`, and
+  `https://bazarr.idios` for administration
 
 Terraform assigns VM ID 102, four virtual CPU cores, 8 GiB of RAM, a 32 GiB
 system disk, and a separate media disk on the Proxmox `media` datastore. The
@@ -17,9 +20,10 @@ The Guest receives the approved Intel GPU through the
 
 ## Private access model
 
-The containers publish ports 8096 and 5055 only on the Guest's private address,
-`192.168.1.6`. AdGuard resolves both `.idios` names to the private proxy address,
-`192.168.1.3`. The proxy has no public address in Tracked configuration.
+The containers bind to the Guest's private address, `192.168.1.6`. AdGuard
+resolves the `.idios` names to the private proxy address, `192.168.1.3`. The
+proxy has no public address in Tracked configuration. The four administration
+routes require both Nginx basic authentication and each application's login.
 
 Do not create public DNS records, router port forwards, or public proxy routes
 for these names. Tailscale clients reach the same private proxy through the
@@ -33,9 +37,11 @@ Ansible creates these paths:
 - `/opt/compose/media-library` for the Sonarr and Radarr Compose file
 - `/var/lib/media/jellyfin` for Jellyfin configuration and cache
 - `/var/lib/media/seerr` for Seerr configuration
-- `/srv/media-config` for Sonarr and Radarr configuration
+- `/srv/media-config` for Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and
+  qBittorrent configuration
 - `/srv/media` for the media filesystem
 - `/etc/media/secrets.env` for the Sonarr and Radarr API keys
+- `/etc/nginx/secrets/media-admin.htpasswd` on `proxy-01` for Nginx basic auth
 - `/var/lib/node_exporter/textfile_collector` for Media Service metrics
 
 Ansible keeps `/etc/media/secrets.env` outside Git with `root:root` ownership
@@ -89,8 +95,8 @@ disk. Confirm the disk identity before formatting it or adding media.
    sh ./run-playbook.sh playbooks/proxy.yml --limit proxy-01
    ```
 
-The Media Service playbook starts Jellyfin, Seerr, Sonarr, and Radarr. It does
-not start acquisition services. It requires `/dev/dri/renderD128`, grants the Guest's
+The Media Service playbook starts Jellyfin, Seerr, Sonarr, Radarr, Prowlarr,
+Bazarr, SABnzbd, and qBittorrent. It requires `/dev/dri/renderD128`, grants the Guest's
 `render` group access, and passes the device and group ID to Jellyfin.
 The playbook also starts cAdvisor as a separate Compose project at
 `/opt/compose/cadvisor`.
@@ -145,6 +151,30 @@ Operator-managed data.
 Application bootstrap needs runtime credentials and remains an operator step.
 Use a password manager to generate and retain the passwords. Do not put these
 credentials in inventory, Compose, command-line arguments, or this repository.
+
+On `proxy-01`, create the external Nginx basic-auth file before applying the
+proxy role. `htpasswd` prompts for the password:
+
+```bash
+sudo install -d -o root -g root -m 0750 /etc/nginx/secrets
+sudo htpasswd -cB /etc/nginx/secrets/media-admin.htpasswd <username>
+sudo chown root:www-data /etc/nginx/secrets/media-admin.htpasswd
+sudo chmod 0640 /etc/nginx/secrets/media-admin.htpasswd
+```
+
+Keep the file on `proxy-01`; do not commit it or put its contents in inventory.
+The proxy role checks for the external file and its root ownership and
+permissions. Each administrative route requires this Nginx password and the
+application's own login. Complete the application login setup before allowing
+operators to use the routes.
+
+In Bazarr, select English and Portuguese (Portugal) as subtitle languages and
+create the matching language profile. Leave subtitle providers unconfigured.
+Prowlarr, SABnzbd, and qBittorrent start without accounts, indexers, trackers,
+providers, sources, or credentials. Add settings only after authorization, in
+each application's interface.
+For Sonarr, Radarr, Prowlarr, and Bazarr, enable or retain application
+authentication. Use each application's login after Nginx basic authentication.
 
 1. Open `https://jellyfin.idios` and complete the Jellyfin setup wizard. Create
    the normal Jellyfin administrator and configure libraries at `/media/movies`
@@ -360,8 +390,10 @@ curl -I https://requests.idios
 Confirm these application behaviors:
 
 - Jellyfin playback works through `https://jellyfin.idios`.
-- Sonarr and Radarr report healthy APIs on `127.0.0.1:8989` and
-  `127.0.0.1:7878`.
+- Each of `sonarr.idios`, `radarr.idios`, `prowlarr.idios`, and `bazarr.idios`
+  prompts for Nginx basic authentication and then the application's login.
+- Sonarr and Radarr report healthy APIs on `192.168.1.6:8989` and
+  `192.168.1.6:7878`.
 - The `1080p HEVC` profile permits only 1080p, has the highest 1080p quality as
   its cutoff, and enforces the 8 GiB film and 3 GiB episode caps.
 - A disposable import shares device and inode numbers with its completed

@@ -8,6 +8,7 @@ node_exporter_web_listen_host: 0.0.0.0
 nginx_tls_secret_directory: /etc/nginx/secrets
 nginx_tls_certificate_path: /etc/nginx/secrets/idios.crt
 nginx_tls_private_key_path: /etc/nginx/secrets/idios.key
+nginx_media_admin_htpasswd_path: /etc/nginx/secrets/media-admin.htpasswd
 
 # Vaultwarden uses a dedicated publicly trusted certificate obtained with DNS-01.
 acme_duckdns_enabled: true
@@ -40,6 +41,42 @@ nginx_vhosts:
   - server_name: requests.idios
     upstream_url: http://192.168.1.6:5055
     websocket: true
+
+  - server_name: sonarr.idios
+    upstream_url: http://192.168.1.6:8989
+    websocket: true
+    auth_basic: true
+    auth_basic_user_file: "{{ nginx_media_admin_htpasswd_path }}"
+    allow_sources:
+      - 192.168.1.0/24
+      - 100.64.0.0/10
+
+  - server_name: radarr.idios
+    upstream_url: http://192.168.1.6:7878
+    websocket: true
+    auth_basic: true
+    auth_basic_user_file: "{{ nginx_media_admin_htpasswd_path }}"
+    allow_sources:
+      - 192.168.1.0/24
+      - 100.64.0.0/10
+
+  - server_name: prowlarr.idios
+    upstream_url: http://192.168.1.6:9696
+    websocket: true
+    auth_basic: true
+    auth_basic_user_file: "{{ nginx_media_admin_htpasswd_path }}"
+    allow_sources:
+      - 192.168.1.0/24
+      - 100.64.0.0/10
+
+  - server_name: bazarr.idios
+    upstream_url: http://192.168.1.6:6767
+    websocket: true
+    auth_basic: true
+    auth_basic_user_file: "{{ nginx_media_admin_htpasswd_path }}"
+    allow_sources:
+      - 192.168.1.0/24
+      - 100.64.0.0/10
 
   # Preserve the familiar LAN name while keeping one Android-compatible
   # Vaultwarden origin. AdGuard resolves the redirect target to this proxy.
