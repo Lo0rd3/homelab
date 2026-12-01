@@ -49,7 +49,9 @@ class MediaBackupTest(unittest.TestCase):
         sources = media_vars.split("backup_source_export_media_sources:", 1)[1]
         self.assertIn("source_path: /var/lib/media/jellyfin/config", sources)
         self.assertIn("source_path: /var/lib/media/seerr/config", sources)
-        self.assertNotIn("source_path: /srv/media", sources)
+        for service in ("sonarr", "radarr", "prowlarr", "bazarr", "sabnzbd", "qbittorrent"):
+            self.assertIn(f"source_path: /srv/media-config/{service}", sources)
+        self.assertNotIn("source_path: /srv/media\n", sources)
         self.assertNotIn("source_path: /etc/media/secrets.env", sources)
 
     def test_exporter_streams_declared_data_but_not_secrets_or_media(self):
@@ -92,6 +94,8 @@ class MediaBackupTest(unittest.TestCase):
                     compose / "compose.yml"
                 ),
                 "backup_source_export_media_compose_project_name": "media",
+                "backup_source_export_media_library_compose_path": str(compose / "library.yml"),
+                "backup_source_export_media_library_compose_project_name": "media-library",
                 "backup_source_export_media_health_urls": [
                     "http://192.0.2.1:8096/health",
                     "http://192.0.2.1:5055/api/v1/settings/public",
@@ -198,6 +202,8 @@ class MediaBackupTest(unittest.TestCase):
             self.assertIn("docker compose", commands)
             self.assertIn(" stop", commands)
             self.assertIn(" up -d", commands)
+            self.assertEqual(commands.count(" stop"), 2)
+            self.assertEqual(commands.count(" up -d"), 2)
             self.assertEqual(commands.count("curl "), 2)
 
     def test_runbook_documents_restore_prerequisites_and_validation(self):
@@ -212,6 +218,7 @@ class MediaBackupTest(unittest.TestCase):
         self.assertIn("JELLYFIN_API_KEY=<Jellyfin API key>", runbook)
         self.assertIn("root:root", runbook)
         self.assertIn("all three keys", runbook)
+        self.assertIn("Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and qBittorrent", runbook)
 
 
 if __name__ == "__main__":

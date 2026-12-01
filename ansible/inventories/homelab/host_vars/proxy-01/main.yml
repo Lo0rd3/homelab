@@ -78,6 +78,24 @@ nginx_vhosts:
       - 192.168.1.0/24
       - 100.64.0.0/10
 
+  - server_name: sabnzbd.idios
+    upstream_url: http://192.168.1.6:8085
+    websocket: true
+    auth_basic: true
+    auth_basic_user_file: "{{ nginx_media_admin_htpasswd_path }}"
+    allow_sources:
+      - 192.168.1.0/24
+      - 100.64.0.0/10
+
+  - server_name: qbittorrent.idios
+    upstream_url: http://192.168.1.6:8086
+    websocket: true
+    auth_basic: true
+    auth_basic_user_file: "{{ nginx_media_admin_htpasswd_path }}"
+    allow_sources:
+      - 192.168.1.0/24
+      - 100.64.0.0/10
+
   # Preserve the familiar LAN name while keeping one Android-compatible
   # Vaultwarden origin. AdGuard resolves the redirect target to this proxy.
   - server_name: vault.idios

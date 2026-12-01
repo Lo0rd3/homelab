@@ -41,3 +41,39 @@ backup_source_export_media_sources:
     mode: directory
     required: true
     exclude_paths: []
+  - source_path: /srv/media-config/sonarr
+    relative_path: sonarr/config
+    category: configuration
+    mode: directory
+    required: true
+    exclude_paths: []
+  - source_path: /srv/media-config/radarr
+    relative_path: radarr/config
+    category: configuration
+    mode: directory
+    required: true
+    exclude_paths: []
+  - source_path: /srv/media-config/prowlarr
+    relative_path: prowlarr/config
+    category: configuration
+    mode: directory
+    required: true
+    exclude_paths: []
+  - source_path: /srv/media-config/bazarr
+    relative_path: bazarr/config
+    category: configuration
+    mode: directory
+    required: true
+    exclude_paths: []
+  - source_path: /srv/media-config/sabnzbd
+    relative_path: sabnzbd/config
+    category: configuration
+    mode: directory
+    required: true
+    exclude_paths: []
+  - source_path: /srv/media-config/qbittorrent
+    relative_path: qbittorrent/config
+    category: configuration
+    mode: directory
+    required: true
+    exclude_paths: []

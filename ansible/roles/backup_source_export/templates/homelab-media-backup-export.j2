@@ -9,7 +9,10 @@ previous_export="$export_root/previous"
 lock_dir="$export_root/.lock"
 compose_path='{{ backup_source_export_media_compose_path }}'
 compose_project='{{ backup_source_export_media_compose_project_name }}'
+library_compose_path='{{ backup_source_export_media_library_compose_path }}'
+library_compose_project='{{ backup_source_export_media_library_compose_project_name }}'
 service_stop_attempted=false
+library_stop_attempted=false
 work_dir=''
 
 if [ "$#" -ne 0 ] || [ -n "${SSH_ORIGINAL_COMMAND:-}" ]; then
@@ -25,6 +28,11 @@ cleanup() {
   status=$?
   if [ "$service_stop_attempted" = true ]; then
     if ! docker compose -f "$compose_path" -p "$compose_project" up -d; then
+      status=1
+    fi
+  fi
+  if [ "$library_stop_attempted" = true ]; then
+    if ! docker compose -f "$library_compose_path" -p "$library_compose_project" up -d; then
       status=1
     fi
   fi
@@ -123,6 +131,8 @@ export_directory() {
 
 {% for source in backup_source_export_media_sources %}
 {% if loop.first %}
+library_stop_attempted=true
+docker compose -f "$library_compose_path" -p "$library_compose_project" stop
 service_stop_attempted=true
 docker compose -f "$compose_path" -p "$compose_project" stop
 {% endif %}
@@ -133,6 +143,10 @@ if ! docker compose -f "$compose_path" -p "$compose_project" up -d; then
   exit 1
 fi
 service_stop_attempted=false
+if ! docker compose -f "$library_compose_path" -p "$library_compose_project" up -d; then
+  exit 1
+fi
+library_stop_attempted=false
 {% for health_url in backup_source_export_media_health_urls %}
 health_attempts=0
 until curl --fail --silent --show-error --max-time 15 '{{ health_url }}' >/dev/null; do
