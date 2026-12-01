@@ -1,7 +1,43 @@
 ---
-# Prometheus on monitoring-01 scrapes both endpoints over the homelab LAN.
+ansible_user: debian
 node_exporter_web_listen_host: 0.0.0.0
 node_exporter_extra_flags:
   - --collector.textfile.directory=/var/lib/node_exporter/textfile_collector
-
 cadvisor_listen_address: 192.168.1.6
+
+# The central source key is supplied only through untracked external variables.
+backup_source_export_central_source_address: 192.168.1.4
+backup_source_export_target_name: media-01
+backup_source_export_media_enabled: true
+backup_source_export_media_excluded_paths:
+  - /etc/media/secrets.env
+  - /srv/media
+  - /var/lib/media/jellyfin/cache
+
+# The exporter stops the Compose project before collecting these fixed paths.
+# Later roles can append exact file, directory, or SQLite paths.
+backup_source_export_media_sources:
+  - source_path: /opt/compose/media/compose.yml
+    relative_path: configuration/compose.yml
+    category: configuration
+    mode: file
+    required: true
+    exclude_paths: []
+  - source_path: /etc/media/jellyfin-web-config.json
+    relative_path: configuration/jellyfin-web-config.json
+    category: configuration
+    mode: file
+    required: true
+    exclude_paths: []
+  - source_path: /var/lib/media/jellyfin/config
+    relative_path: jellyfin/config
+    category: database
+    mode: directory
+    required: true
+    exclude_paths: []
+  - source_path: /var/lib/media/seerr/config
+    relative_path: seerr/config
+    category: request-history
+    mode: directory
+    required: true
+    exclude_paths: []

@@ -38,6 +38,7 @@ variable "vms" {
       datastore_id = string
       size_gb      = number
     }))
+    pci_mapping             = optional(string)
     bridge                  = string
     full_clone              = optional(bool, true)
     network_model           = optional(string, "virtio")
@@ -63,12 +64,13 @@ variable "vms" {
         length(trimspace(vm.media_disk.datastore_id)) > 0 &&
         vm.media_disk.size_gb >= 1
       )) &&
+      (vm.pci_mapping == null ? true : can(regex("^[a-z][a-z0-9-]*$", vm.pci_mapping))) &&
       length(trimspace(vm.disk_datastore_id)) > 0 &&
       length(trimspace(vm.bridge)) > 0 &&
       length(trimspace(vm.cloud_init_datastore_id)) > 0 &&
       length(trimspace(vm.user_name)) > 0
     ])
-    error_message = "Each VM must define a non-empty name, an optional positive VM ID, clone source, valid sizing, an optional valid media disk, and non-empty datastore, bridge, cloud-init datastore, and user values."
+    error_message = "Each VM must define a non-empty name, an optional positive VM ID, clone source, valid sizing, optional valid media disk and PCI mapping values, and non-empty datastore, bridge, cloud-init datastore, and user values."
   }
 
   validation {

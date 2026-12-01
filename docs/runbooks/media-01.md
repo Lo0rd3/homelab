@@ -1,7 +1,7 @@
 # Media Service
 
-`media-01` is a Debian 12 Docker VM at `192.168.1.6`. It runs Jellyfin, Seerr,
-Sonarr, and Radarr. Nginx provides two private HTTPS routes:
+`media-01` is a Debian 12 Docker VM at `192.168.1.6`. It runs Jellyfin and
+Seerr. Nginx provides the private HTTPS routes:
 
 - `https://jellyfin.idios` for playback
 - `https://requests.idios` for media requests
@@ -11,22 +11,25 @@ system disk, and a separate media disk on the Proxmox `media` datastore. The
 tracked Terraform example requests a 100 GiB media disk. This example allocation
 does not state the physical datastore capacity.
 
+The Guest receives the approved Intel GPU through the
+`media-intel-uhd-630` Proxmox PCI mapping. Follow
+`docs/runbooks/proxmox-gpu-passthrough.md` before applying that attachment.
+
 ## Private access model
 
-Jellyfin and Seerr publish ports 8096 and 5055 only on `192.168.1.6`. Sonarr and
-Radarr publish their APIs only on the Guest loopback address. AdGuard resolves
-the `.idios` names to the private proxy address, `192.168.1.3`. The proxy has no
-public address in Tracked configuration.
+The containers publish ports 8096 and 5055 only on the Guest's private address,
+`192.168.1.6`. AdGuard resolves both `.idios` names to the private proxy address,
+`192.168.1.3`. The proxy has no public address in Tracked configuration.
 
 Do not create public DNS records, router port forwards, or public proxy routes
-for these names. Tailscale clients use the advertised `192.168.1.0/24` subnet
-route and split DNS.
+for these names. Tailscale clients reach the same private proxy through the
+advertised `192.168.1.0/24` subnet route and split DNS.
 
 ## Operator-managed data and secrets
 
 Ansible creates these paths:
 
-- `/opt/compose/media` for the Jellyfin and Seerr Compose file
+- `/opt/compose/media` for the generated Compose file
 - `/opt/compose/media-library` for the Sonarr and Radarr Compose file
 - `/var/lib/media/jellyfin` for Jellyfin configuration and cache
 - `/var/lib/media/seerr` for Seerr configuration
@@ -40,47 +43,57 @@ and mode `0600`. The API keys enter only the applicable Sonarr or Radarr
 container. Jellyfin and Seerr do not receive them. Application data is
 Operator-managed data.
 
+Seerr runs as UID 1000, so Ansible owns `/var/lib/media/seerr/config` as UID and
+GID 1000. The playbook does not partition, format, or mount the separate media
+disk. Confirm the disk identity before formatting it or adding media.
+
 ## Apply order
 
 1. Prepare and verify the Proxmox `media` storage through
    `docs/runbooks/proxmox-media-storage.md`.
-2. Set `media_disk.size_gb` to an approved value. Confirm the VM ID, address,
-   template ID, SSH public key, and physical capacity.
-3. Apply Terraform through the platform procedure.
-4. Inspect the attached `scsi1` disk inside the Guest. Confirm its identity and
-   that it contains no data. Create a filesystem only on the confirmed media
-   disk, add its filesystem UUID to `/etc/fstab`, and mount it at `/srv/media`.
-   The playbook refuses to create the layout when `/srv/media` is not a
-   dedicated mount.
-5. Create two independent 32-character hexadecimal API keys on a trusted
-   operator machine. Write them to the protected runtime file on the Guest:
+2. Configure, reboot, and verify the Proxmox host through
+   `docs/runbooks/proxmox-gpu-passthrough.md`.
+3. Set `media_disk.size_gb` to an approved value. Confirm the VM ID, address,
+   template ID, and SSH public key.
+4. Apply Terraform through the platform procedure.
+5. Inspect the attached `scsi1` disk. Confirm its identity and that it contains
+   no data. Create a filesystem only on the confirmed disk, add its filesystem
+   UUID to `/etc/fstab`, and mount it at `/srv/media`.
+6. Create two independent 32-character hexadecimal API keys on a trusted
+   operator machine. Write them to `/etc/media/secrets.env` on the Guest:
 
    ```text
    SONARR_API_KEY=<random Sonarr API key>
    RADARR_API_KEY=<different random Radarr API key>
    ```
 
-   Set `/etc/media/secrets.env` ownership to `root:root` and mode to `0600`.
-   Do not reuse or commit the keys. The playbook stops before container startup
-   when Compose cannot read both keys.
-6. Apply the Media Service from `ansible/`:
+   Set ownership to `root:root` and mode to `0600`. Do not reuse or commit the
+   keys. The playbook stops before container startup when Compose cannot read
+   both keys.
+7. Apply the Media Service:
 
    ```bash
    ansible-playbook playbooks/media.yml --limit media-01
    ```
 
-7. Apply the AdGuard rewrites with the untracked AdGuard credentials:
+8. Apply the AdGuard rewrites with the untracked AdGuard credentials:
 
    ```bash
    sh ./run-playbook.sh playbooks/adguard.yml --limit adguard-01
    ```
 
-8. Confirm the local TLS certificate and key exist on `proxy-01`, then apply
+9. Confirm the local TLS certificate and key exist on `proxy-01`, then apply
    the proxy:
 
    ```bash
    sh ./run-playbook.sh playbooks/proxy.yml --limit proxy-01
    ```
+
+The Media Service playbook starts Jellyfin, Seerr, Sonarr, and Radarr. It does
+not start acquisition services. It requires `/dev/dri/renderD128`, grants the Guest's
+`render` group access, and passes the device and group ID to Jellyfin.
+The playbook also starts cAdvisor as a separate Compose project at
+`/opt/compose/cadvisor`.
 
 ## Storage and import policy
 
@@ -104,8 +117,8 @@ client with `/data/downloads/complete/movies` and
 Servarr setting permit hard-link imports.
 
 Jellyfin receives only `/srv/media/movies` as `/media/movies` and
-`/srv/media/tv` as `/media/tv`. It does not receive the downloads directory, so
-an incomplete download cannot appear in its libraries.
+`/srv/media/tv` as `/media/tv`. It does not receive downloads, so incomplete
+files cannot appear in its libraries.
 
 ## Library-management policy
 
@@ -116,7 +129,7 @@ creates an idempotent `1080p HEVC` profile in each service. The profile:
 - allows upgrades through the highest available 1080p quality
 - requires an HEVC, H.265, or x265 release title
 - caps a Radarr film release at 8 GiB
-- caps a Sonarr episode release at 3 GiB, which is the one-hour episode limit
+- caps a Sonarr episode release at 3 GiB, the one-hour episode limit
 - enables hard-link imports
 
 Tracked configuration creates no indexers, download clients, sources,
@@ -124,13 +137,8 @@ providers, trackers, accounts, or download credentials.
 
 After an approved apply, add films in Radarr with `/data/movies` and the
 `1080p HEVC` profile. Add series in Sonarr with `/data/tv` and the same profile.
-Select the wanted seasons and enable future-episode monitoring. Title selection
-is Operator-managed data.
-
-The Media Service playbook also starts cAdvisor as a separate Compose project
-at `/opt/compose/cadvisor`. Node exporter listens on port `9100`, and cAdvisor
-listens on `192.168.1.6:8080` for Prometheus on `monitoring-01`. Do not expose
-either metric endpoint outside the homelab LAN.
+Select wanted seasons and enable future-episode monitoring. Title selection is
+Operator-managed data.
 
 ## Application bootstrap
 
@@ -139,8 +147,10 @@ Use a password manager to generate and retain the passwords. Do not put these
 credentials in inventory, Compose, command-line arguments, or this repository.
 
 1. Open `https://jellyfin.idios` and complete the Jellyfin setup wizard. Create
-   the normal Jellyfin administrator. Add libraries at `/media/movies` and
-   `/media/tv`.
+   the normal Jellyfin administrator and configure libraries at `/media/movies`
+   and `/media/tv`.
+   In the playback transcoding settings, select Intel Quick Sync and set the
+   device to `/dev/dri/renderD128`.
 2. Create a dedicated Jellyfin administrator account for Seerr. Use a unique
    password. Do not use a person's Jellyfin account for this integration.
 3. Open `https://requests.idios` and choose Jellyfin during Seerr setup.
@@ -148,7 +158,7 @@ credentials in inventory, Compose, command-line arguments, or this repository.
 5. Authenticate with the dedicated Jellyfin administrator account.
 6. Set the external playback URL to `https://jellyfin.idios`.
 7. Set the Seerr application URL to `https://requests.idios`.
-8. In Seerr's Jellyfin settings, select `Import Jellyfin users`. Review the
+8. In Seerr's Jellyfin settings, select **Import Jellyfin users**. Review the
    imported users and their request permissions.
 9. Sign out and confirm that an imported non-administrator can sign in.
 
@@ -162,7 +172,7 @@ The `.idios` certificate uses the local certificate authority. Install only the
 public root certificate on each LAN and Tailscale client that needs these
 routes. Never copy the certificate authority private key to a client. Mark the
 public root certificate as trusted for website identification, then restart the
-browser.
+browser. The exact import procedure depends on the operating system.
 
 Verify the certificate without bypassing validation:
 
@@ -171,7 +181,8 @@ curl -I https://jellyfin.idios
 curl -I https://requests.idios
 ```
 
-Do not use `curl -k` as an acceptance check.
+Do not use `curl -k` as an acceptance check. A successful request with `-k`
+does not prove local certificate trust.
 
 ## Tailscale split DNS
 
@@ -181,9 +192,122 @@ In the Tailscale admin console:
 2. Add `192.168.1.252` as a restricted nameserver for the `idios` domain.
 3. Enable Tailscale DNS settings for the intended clients.
 
-On a remote Tailscale client, disconnect from the home LAN and verify that both
-names resolve to `192.168.1.3`. Verify both HTTPS routes without bypassing
-certificate validation.
+On a remote Tailscale client, disconnect from the home LAN and verify:
+
+```bash
+nslookup jellyfin.idios
+nslookup requests.idios
+curl -I https://jellyfin.idios
+curl -I https://requests.idios
+```
+
+Both names must resolve to `192.168.1.3`. If resolution works but HTTPS trust
+fails, install the same public local certificate authority used by LAN clients.
+
+## Automated backup
+
+The central daily timer collects `media-01` into the encrypted Restic
+repository prefix `homelab/media-01`. It retains 7 daily, 4 weekly, 12 monthly,
+and 2 yearly snapshots. The restricted source account accepts one pinned key
+from `backup-01` and can only run the root-owned fixed exporter. It cannot
+select a path or remote command.
+
+The fixed exporter stops the Media Service Compose project before it reads
+Operator-managed data. It restarts Jellyfin and Seerr and requires both health
+checks to pass before it publishes the Service backup. The source list includes:
+
+- `/opt/compose/media/compose.yml`
+- `/etc/media/jellyfin-web-config.json`
+- `/var/lib/media/jellyfin/config`, including Jellyfin configuration and
+  databases
+- `/var/lib/media/seerr/config`, including Seerr configuration, databases, and
+  request history
+
+Later Media Service roles can add exact paths through
+`backup_source_export_media_sources`. Use `sqlite` mode for one live SQLite
+database or `sqlite_directory` for a directory that contains only SQLite
+databases. Both modes use SQLite's online backup command. File and directory
+modes are available for configuration and non-database request-history
+formats. Sonarr and Radarr configuration is not in the current backup source
+list. Record monitored series and films as Operator-managed data before a
+Rebuild.
+
+The exporter rejects `/etc/media/secrets.env`, `/srv/media`,
+`/var/lib/media/jellyfin/cache`, and any path below them as a source. The
+Service backup therefore contains no runtime secrets, replaceable media files,
+or Jellyfin cache files. Supply runtime secrets separately after a Rebuild.
+
+`backup-01` publishes last-success and last-failure timestamps with
+`target="media-01"` through node exporter's textfile collector. Prometheus
+records backup age and failure state and applies the standard missing, failed,
+and stale backup alerts.
+
+## Restore prerequisites
+
+Before a Restore:
+
+1. Rebuild `media-01` with Terraform and Ansible.
+2. Provide `/etc/media/secrets.env` through the approved external secret
+   process. Do not copy it from a snapshot.
+3. Identify the intended Restic snapshot and confirm that the replacement
+   Guest has enough system-disk space for the restored configuration and data.
+4. Stop Jellyfin and Seerr:
+
+   ```bash
+   sudo docker compose -f /opt/compose/media/compose.yml -p media stop
+   ```
+
+Complete the external credential handoff in Part 1, Step 3 of
+`docs/runbooks/manual-recovery.md`. Restore into a protected temporary
+directory on `backup-01`:
+
+```bash
+sudo install -d -m 0700 /root/restore/media-01/snapshot
+sudo restic -r 'b2:<bucket>:homelab/media-01' restore <snapshot> \
+  --target /root/restore/media-01/snapshot
+manifest=$(sudo find /root/restore/media-01/snapshot -type f -name manifest -print -quit)
+test -n "$manifest"
+payload=$(dirname "$manifest")
+sudo sh -c 'cd "$1" && sha256sum -c --strict checksums.sha256' sh "$payload"
+```
+
+Stop if the manifest is missing or a checksum fails. Inspect `files` below
+`"$payload"` and confirm that it lists only the intended configuration,
+database, and request-history paths. Confirm that neither `/srv/media` content
+nor `/etc/media/secrets.env` appears.
+
+Copy the validated payload to `media-01` through an authenticated administrator
+channel. Keep the current destination paths as a timestamped rollback copy.
+Install each restored file with the ownership and mode required by its service
+role.
+
+For every restored SQLite database, run:
+
+```bash
+sqlite3 <restored-database> 'PRAGMA integrity_check;'
+sqlite3 <restored-database> 'PRAGMA foreign_key_check;'
+```
+
+`PRAGMA integrity_check` must return only `ok`.
+`PRAGMA foreign_key_check` must return no rows.
+
+Start the Media Service:
+
+```bash
+sudo docker compose -f /opt/compose/media/compose.yml -p media up -d
+curl -fsS http://192.168.1.6:8096/health
+curl -fsS http://192.168.1.6:5055/api/v1/settings/public >/dev/null
+```
+
+Confirm that Jellyfin reads its restored configuration and opens its databases.
+Confirm that Seerr shows the expected request history. Confirm that Prometheus
+still scrapes `192.168.1.6:9100`. Media files are outside the Restore and must
+remain on, or be reacquired onto, the media disk.
+
+Node exporter listens on port `9100`, and cAdvisor listens on
+`192.168.1.6:8080` for Prometheus on `monitoring-01`. Do not expose either
+metric endpoint outside the homelab LAN. cAdvisor starts as a separate Compose
+project at `/opt/compose/cadvisor`; it does not start any media container.
 
 ## Offline validation
 
@@ -206,50 +330,52 @@ ansible-playbook playbooks/site.yml --syntax-check
 python -m unittest discover -s tests
 ```
 
-These checks do not contact managed infrastructure. They do not prove API key
-validity, application bootstrap, certificate trust, DNS behavior, import
-behavior, or service health.
+These checks do not contact managed infrastructure. They do not prove
+application bootstrap, certificate trust, DNS behavior, GPU passthrough, or
+service health.
 
 ## Live validation
 
-After an approved apply:
+After an approved apply, verify on `media-01`:
 
-1. Verify the four containers and their health endpoints on `media-01`:
+```bash
+sudo docker compose -f /opt/compose/media/compose.yml ps
+sudo docker compose -f /opt/compose/media-library/compose.yml ps
+sudo docker compose -f /opt/compose/media/compose.yml exec jellyfin \
+  test -r /dev/dri/renderD128
+sudo docker compose -f /opt/compose/cadvisor/compose.yml ps
+curl -fsS http://192.168.1.6:8096/health
+curl -fsS http://192.168.1.6:5055/api/v1/settings/public >/dev/null
+```
 
-   ```bash
-   sudo docker compose -f /opt/compose/media/compose.yml ps
-   sudo docker compose -f /opt/compose/media-library/compose.yml ps
-   sudo docker compose -f /opt/compose/cadvisor/compose.yml ps
-   curl -fsS http://192.168.1.6:8096/health
-   curl -fsS http://192.168.1.6:5055/api/v1/settings/public >/dev/null
-   ```
+From a LAN client with local certificate trust:
 
-2. In Sonarr and Radarr, confirm that `1080p HEVC` permits only 1080p and
-   requires a custom-format score of 100. Confirm the 8 GiB film cap and 3 GiB
-   episode cap.
-3. Verify that import sources and destinations report the same filesystem
-   device:
+```bash
+nslookup jellyfin.idios 192.168.1.252
+nslookup requests.idios 192.168.1.252
+curl -I https://jellyfin.idios
+curl -I https://requests.idios
+```
 
-   ```bash
-   stat -c '%d %n' \
-     /srv/media/downloads/complete/movies /srv/media/movies \
-     /srv/media/downloads/complete/tv /srv/media/tv
-   ```
+Confirm these application behaviors:
 
-4. Import one disposable test file through each service. Compare source and
-   destination inode numbers with `stat -c '%d:%i %n'`. Equal device and inode
-   values confirm a hard-link import. Remove both names after the check.
-5. Confirm with `du` that each hard link has one file-data allocation. Apply
-   the future download client's approved seeding or cleanup policy.
-6. Put a disposable file under `/data/downloads/incomplete`. Confirm that it is
-   absent from Jellyfin scans and libraries, then remove it.
-7. From a LAN client with local certificate trust, verify the private DNS and
-   HTTPS routes. Confirm Jellyfin playback, the `Request media` link, and Seerr
-   sign-in for an imported Jellyfin user.
-8. Confirm that Prometheus reports `192.168.1.6:9100` and
-   `192.168.1.6:8080` as up. Confirm that neither hostname has public DNS and
-   no router forwards ports 443, 8096, or 5055 to the Media Service.
+- Jellyfin playback works through `https://jellyfin.idios`.
+- Sonarr and Radarr report healthy APIs on `127.0.0.1:8989` and
+  `127.0.0.1:7878`.
+- The `1080p HEVC` profile permits only 1080p, has the highest 1080p quality as
+  its cutoff, and enforces the 8 GiB film and 3 GiB episode caps.
+- A disposable import shares device and inode numbers with its completed
+  download source. Confirm with `stat -c '%d:%i %n'`.
+- The incomplete downloads directory is absent from Jellyfin's mounts and
+  libraries.
+- A forced 1080p transcode reports hardware acceleration in the Jellyfin
+  dashboard and logs.
+- Jellyfin Web displays the `Request media` menu link.
+- The link opens `https://requests.idios`.
+- An imported Jellyfin user can sign in to Seerr.
+- Seerr's playback action opens `https://jellyfin.idios`.
+- Prometheus reports `192.168.1.6:9100` as up.
+- Prometheus reports `192.168.1.6:8080` as up.
 
-The playbook does not partition, format, or mount the Guest disk. That operator
-step remains manual because choosing or formatting the wrong block device would
-destroy data.
+Also confirm that neither hostname has public DNS and no router forwards ports
+443, 8096, or 5055 to the Media Service.

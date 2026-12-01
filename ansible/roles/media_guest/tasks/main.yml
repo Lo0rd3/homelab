@@ -22,6 +22,7 @@
       - media_guest_seerr_image is not search(':latest$')
       - media_guest_deploy is boolean
       - media_guest_require_data_mount is boolean
+      - media_guest_render_device is match('^/dev/dri/renderD[0-9]+$')
   loop: "{{ media_guest_directories }}"
 
 - name: Require the dedicated Media Service filesystem
@@ -54,6 +55,38 @@
     mode: '0600'
     access_time: preserve
     modification_time: preserve
+
+- name: Ensure render group exists
+  ansible.builtin.group:
+    name: render
+    system: true
+    state: present
+
+- name: Read render group identity
+  ansible.builtin.getent:
+    database: group
+    key: render
+
+- name: Check passed-through render device
+  ansible.builtin.stat:
+    path: "{{ media_guest_render_device }}"
+  register: media_guest_render_device_stat
+
+- name: Require the passed-through render device
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      {{ media_guest_render_device }} is unavailable. Attach and verify the
+      confirmed Proxmox PCI mapping before configuring the Media Service.
+    that:
+      - media_guest_render_device_stat.stat.exists
+      - media_guest_render_device_stat.stat.ischr
+
+- name: Grant render group access to the passed-through device
+  ansible.builtin.file:
+    path: "{{ media_guest_render_device }}"
+    group: render
+    mode: '0660'
 
 - name: Render Jellyfin Web configuration
   ansible.builtin.template:

@@ -1,0 +1,19 @@
+---
+- name: Rebuild Proxmox initramfs
+  ansible.builtin.command:
+    argv:
+      - update-initramfs
+      - -u
+      - -k
+      - all
+
+- name: Update GRUB
+  ansible.builtin.command:
+    argv:
+      - update-grub
+
+- name: Refresh Proxmox boot entries
+  ansible.builtin.command:
+    argv:
+      - proxmox-boot-tool
+      - refresh

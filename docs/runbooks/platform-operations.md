@@ -44,12 +44,16 @@ Some things do not fit well in Terraform with the current token setup.
 Example:
 - LXC tunnel access
 - dedicated `media` storage preparation
+- Intel GPU isolation and PCI resource mapping
 
 When that happens, I want to use the Proxmox host playbook or role at the point
 documented in its runbook. Prepare dedicated storage before Terraform creates a
 Guest disk on that storage.
 Run `playbooks/proxmox-media-storage.yml` only for its documented destructive
 storage-preparation procedure. Do not add it to `site.yml`.
+Run `playbooks/proxmox-gpu-passthrough.yml` only through
+`docs/runbooks/proxmox-gpu-passthrough.md`. The named PCI mapping must exist
+before Terraform attaches it to `media-01`.
 
 ## 3. Ansible checks
 
@@ -87,6 +91,7 @@ ansible-playbook playbooks/tailscale.yml --syntax-check
 sh ./run-playbook.sh playbooks/proxy.yml --syntax-check
 ansible-playbook playbooks/adguard.yml --syntax-check
 ansible-playbook playbooks/media.yml --syntax-check
+ansible-playbook playbooks/proxmox-gpu-passthrough.yml --syntax-check
 ```
 
 ## 4. Apply Ansible

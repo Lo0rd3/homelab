@@ -29,8 +29,13 @@
       - backup_source_export_required_packages is not string
       - backup_source_export_sources is sequence
       - backup_source_export_sources is not string
-      - backup_source_export_vaultwarden_enabled or backup_source_export_sources | length > 0
+      - >-
+        backup_source_export_vaultwarden_enabled or
+        backup_source_export_media_enabled or
+        backup_source_export_sources | length > 0
       - backup_source_export_vaultwarden_enabled is boolean
+      - backup_source_export_media_enabled is boolean
+      - not (backup_source_export_vaultwarden_enabled and backup_source_export_media_enabled)
       - backup_source_export_vaultwarden_data_directory is match('^/[A-Za-z0-9._/-]+$')
       - backup_source_export_vaultwarden_data_directory is not search('(^|/)\.\.(/|$)')
       - backup_source_export_vaultwarden_compose_path is match('^/[A-Za-z0-9._/-]+$')
@@ -40,6 +45,17 @@
       - backup_source_export_vaultwarden_export_filename is match('^[A-Za-z0-9][A-Za-z0-9._-]*\.tar$')
       - backup_source_export_vaultwarden_required_packages is sequence
       - backup_source_export_vaultwarden_required_packages is not string
+      - backup_source_export_media_sources is sequence
+      - backup_source_export_media_sources is not string
+      - backup_source_export_media_excluded_paths is sequence
+      - backup_source_export_media_excluded_paths is not string
+      - backup_source_export_media_required_packages is sequence
+      - backup_source_export_media_required_packages is not string
+      - backup_source_export_media_compose_path is match('^/[A-Za-z0-9._/-]+$')
+      - backup_source_export_media_compose_path is not search('(^|/)\.\.(/|$)')
+      - backup_source_export_media_compose_project_name is match('^[a-z0-9][a-z0-9_-]*$')
+      - backup_source_export_media_health_urls is sequence
+      - backup_source_export_media_health_urls is not string
 
 - name: Validate declared backup export sources
   ansible.builtin.assert:
@@ -59,7 +75,97 @@
   loop: "{{ backup_source_export_sources }}"
   loop_control:
     label: "{{ item.relative_path | default('missing-relative-path') }}"
-  when: not backup_source_export_vaultwarden_enabled
+  when:
+    - not backup_source_export_vaultwarden_enabled
+    - not backup_source_export_media_enabled
+
+- name: Validate Media Service backup category coverage
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Media Service backup sources must cover configuration, database, and request-history data.
+    that:
+      - >-
+        ['configuration', 'database', 'request-history'] |
+        difference(backup_source_export_media_sources | map(attribute='category') | list) |
+        length == 0
+  when: backup_source_export_media_enabled
+
+- name: Validate Media Service excluded paths
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Media Service excluded paths must be safe absolute paths.
+    that:
+      - item is string
+      - item is match('^/[A-Za-z0-9._/-]+$')
+      - item is not search('(^|/)\.\.(/|$)')
+  loop: "{{ backup_source_export_media_excluded_paths }}"
+  when: backup_source_export_media_enabled
+
+- name: Validate Media Service health URLs
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Media Service health checks must use fixed HTTP or HTTPS URLs.
+    that:
+      - item is string
+      - item is match('^https?://[A-Za-z0-9._:-]+/[A-Za-z0-9._/?=&-]*$')
+  loop: "{{ backup_source_export_media_health_urls }}"
+  when: backup_source_export_media_enabled
+
+- name: Validate Media Service backup sources
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Each Media Service source needs a safe path, category, mode, required flag, and exclusion list.
+    that:
+      - item.source_path is defined
+      - item.source_path is string
+      - item.source_path is match('^/[A-Za-z0-9._/-]+$')
+      - item.source_path is not search('(^|/)\.\.(/|$)')
+      - item.relative_path is defined
+      - item.relative_path is string
+      - item.relative_path is match('^[A-Za-z0-9][A-Za-z0-9._/-]*$')
+      - item.relative_path is not search('(^|/)\.\.(/|$)')
+      - item.category in ['configuration', 'database', 'request-history']
+      - item.mode in ['directory', 'file', 'sqlite', 'sqlite_directory']
+      - item.required is boolean
+      - item.exclude_paths is sequence
+      - item.exclude_paths is not string
+      - >-
+        backup_source_export_media_excluded_paths |
+        select('equalto', item.source_path) | list | length == 0
+  loop: "{{ backup_source_export_media_sources }}"
+  loop_control:
+    label: "{{ item.relative_path | default('missing-relative-path') }}"
+  when: backup_source_export_media_enabled
+
+- name: Reject Media Service sources beneath excluded paths
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Media Service sources cannot select runtime secrets or replaceable media.
+    that:
+      - item.0.source_path is not match('^' ~ item.1 ~ '(/|$)')
+  loop: >-
+    {{
+      backup_source_export_media_sources |
+      product(backup_source_export_media_excluded_paths) |
+      list
+    }}
+  loop_control:
+    label: "{{ item.0.source_path }} against {{ item.1 }}"
+  when: backup_source_export_media_enabled
+
+- name: Validate Media Service source exclusions
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Each Media Service source exclusion must be a safe path beneath its source.
+    that:
+      - item.1 is string
+      - item.1 is match('^/[A-Za-z0-9._/-]+$')
+      - item.1 is not search('(^|/)\.\.(/|$)')
+      - item.1 is match('^' ~ item.0.source_path ~ '/')
+  loop: "{{ backup_source_export_media_sources | subelements('exclude_paths') }}"
+  loop_control:
+    label: "{{ item.1 }}"
+  when: backup_source_export_media_enabled
 
 - name: Ensure backup export dependencies are present
   ansible.builtin.package:
@@ -71,6 +177,12 @@
     name: "{{ backup_source_export_vaultwarden_required_packages }}"
     state: present
   when: backup_source_export_vaultwarden_enabled
+
+- name: Ensure Media Service exporter dependencies are present
+  ansible.builtin.package:
+    name: "{{ backup_source_export_media_required_packages }}"
+    state: present
+  when: backup_source_export_media_enabled
 
 - name: Create restricted backup source system group
   ansible.builtin.group:
@@ -150,7 +262,11 @@
   ansible.builtin.template:
     src: >-
       {{ backup_source_export_vaultwarden_enabled |
-         ternary('homelab-vaultwarden-backup-export.j2', 'homelab-backup-export.j2') }}
+         ternary(
+           'homelab-vaultwarden-backup-export.j2',
+           backup_source_export_media_enabled |
+           ternary('homelab-media-backup-export.j2', 'homelab-backup-export.j2')
+         ) }}
     dest: "{{ backup_source_export_command_path }}"
     owner: root
     group: root
@@ -172,7 +288,9 @@
   loop_control:
     label: "{{ item.source_path }}"
   register: backup_source_export_source_stats
-  when: not backup_source_export_vaultwarden_enabled
+  when:
+    - not backup_source_export_vaultwarden_enabled
+    - not backup_source_export_media_enabled
 
 - name: Require declared required backup export sources
   ansible.builtin.assert:
@@ -183,4 +301,6 @@
   loop: "{{ backup_source_export_source_stats.results }}"
   loop_control:
     label: "{{ item.item.source_path }}"
-  when: not backup_source_export_vaultwarden_enabled
+  when:
+    - not backup_source_export_vaultwarden_enabled
+    - not backup_source_export_media_enabled

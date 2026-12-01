@@ -1,4 +1,3 @@
-import re
 import unittest
 from pathlib import Path
 
@@ -18,7 +17,6 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("role: baseline", playbook)
         self.assertIn("role: docker", playbook)
         self.assertIn("role: media_guest", playbook)
-        self.assertIn("role: media_library", playbook)
         self.assertIn("role: node_exporter", playbook)
 
     def test_media_role_creates_runtime_directories_and_root_owned_secret(self):
@@ -45,13 +43,19 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("192.168.1.6:9100", monitoring)
         self.assertIn("192.168.1.6:9100", monitoring_runbook)
 
-    def test_runbook_documents_example_disk_size_and_secret_gate(self):
-        runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
+    def test_media_role_grants_the_jellyfin_group_render_device_access(self):
+        defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
+        tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
+        compose = (
+            ROOT / "roles/media_guest/templates/compose.yml.j2"
+        ).read_text()
 
-        self.assertIn("100 GiB", runbook)
-        self.assertIn("example allocation", runbook)
-        self.assertIn("stops before", runbook)
-        self.assertIn("0600", runbook)
+        self.assertIn("media_guest_render_device:", defaults)
+        self.assertIn("group: render", tasks)
+        self.assertIn("media_guest_render_device", tasks)
+        self.assertIn("devices:", compose)
+        self.assertIn("group_add:", compose)
+        self.assertIn("getent_group['render'][1]", compose)
 
     def test_library_services_use_pinned_images_and_one_media_mount(self):
         defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
@@ -90,15 +94,6 @@ class MediaGuestTest(unittest.TestCase):
         ):
             self.assertIn(path, defaults)
 
-        jellyfin_paths = re.findall(
-            r"media_library_jellyfin_library_paths:.*?(?=\n\S|\Z)",
-            defaults,
-            re.S,
-        )
-        self.assertNotIn(
-            "/srv/media/downloads/incomplete",
-            " ".join(jellyfin_paths),
-        )
         jellyfin_compose = (
             ROOT / "roles/media_guest/templates/compose.yml.j2"
         ).read_text()
@@ -137,6 +132,14 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("8 GiB", runbook)
         self.assertIn("3 GiB", runbook)
         self.assertIn("no indexers", runbook.lower())
+
+    def test_runbook_documents_example_disk_size_and_no_service_start(self):
+        runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
+
+        self.assertIn("100 GiB", runbook)
+        self.assertIn("example allocation", runbook)
+        self.assertIn("does not start", runbook)
+        self.assertIn("0600", runbook)
 
 
 if __name__ == "__main__":

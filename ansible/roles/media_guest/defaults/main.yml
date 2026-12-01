@@ -37,3 +37,4 @@ media_guest_seerr_image: ghcr.io/seerr-team/seerr:v3.3.0
 media_guest_timezone: Europe/Lisbon
 media_guest_deploy: true
 media_guest_require_data_mount: true
+media_guest_render_device: /dev/dri/renderD128
