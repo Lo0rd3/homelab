@@ -209,6 +209,9 @@ class MediaBackupTest(unittest.TestCase):
         self.assertIn("request history", runbook)
         self.assertIn("/srv/media", runbook)
         self.assertIn("/etc/media/secrets.env", runbook)
+        self.assertIn("JELLYFIN_API_KEY=<Jellyfin API key>", runbook)
+        self.assertIn("root:root", runbook)
+        self.assertIn("all three keys", runbook)
 
 
 if __name__ == "__main__":

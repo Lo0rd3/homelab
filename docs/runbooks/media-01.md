@@ -35,12 +35,14 @@ Ansible creates these paths:
 - `/var/lib/media/seerr` for Seerr configuration
 - `/srv/media-config` for Sonarr and Radarr configuration
 - `/srv/media` for the media filesystem
-- `/etc/media/secrets.env` for the Sonarr and Radarr API keys
+- `/etc/media/secrets.env` for the Jellyfin, Sonarr, and Radarr API keys
 - `/var/lib/node_exporter/textfile_collector` for Media Service metrics
 
-Ansible keeps `/etc/media/secrets.env` outside Git with `root:root` ownership
-and mode `0600`. The API keys enter only the applicable Sonarr or Radarr
-container. Jellyfin and Seerr do not receive them. Application data is
+Provision `/etc/media/secrets.env` on the guest outside Git. Set `root:root`
+ownership and mode `0600`. Ansible checks these permissions but does not
+populate the file. The Sonarr and Radarr keys enter only their applicable
+containers. Jellyfin and Seerr do not receive these keys. The retention service
+reads the Jellyfin, Sonarr, and Radarr keys from this file. Application data is
 Operator-managed data.
 
 Seerr runs as UID 1000, so Ansible owns `/var/lib/media/seerr/config` as UID and
@@ -59,17 +61,20 @@ disk. Confirm the disk identity before formatting it or adding media.
 5. Inspect the attached `scsi1` disk. Confirm its identity and that it contains
    no data. Create a filesystem only on the confirmed disk, add its filesystem
    UUID to `/etc/fstab`, and mount it at `/srv/media`.
-6. Create two independent 32-character hexadecimal API keys on a trusted
-   operator machine. Write them to `/etc/media/secrets.env` on the Guest:
+6. Create three independent 32-character hexadecimal API keys on a trusted
+   operator machine. Write them to `/etc/media/secrets.env` on the guest:
 
    ```text
+   JELLYFIN_API_KEY=<Jellyfin API key>
    SONARR_API_KEY=<random Sonarr API key>
    RADARR_API_KEY=<different random Radarr API key>
    ```
 
-   Set ownership to `root:root` and mode to `0600`. Do not reuse or commit the
-   keys. The playbook stops before container startup when Compose cannot read
-   both keys.
+   The exact variable names are required. Set ownership to `root:root` and
+   mode to `0600`. Do not reuse or commit the keys. The playbook stops before
+   container startup when Compose cannot read the Sonarr or Radarr keys. The
+   daily retention service also needs the Jellyfin key and the three APIs
+   available on the guest when it runs.
 7. Apply the Media Service:
 
    ```bash
@@ -239,7 +244,9 @@ or Jellyfin cache files. Supply runtime secrets separately after a Rebuild.
 
 ## Retention review and activation
 
-The daily `homelab-media-retention.timer` starts in report mode. Its first run
+The daily `homelab-media-retention.timer` starts in report mode. The service
+runs after Docker and requires reachable Jellyfin, Sonarr, and Radarr APIs plus
+all three keys in `/etc/media/secrets.env`. Its first run
 creates durable state at `/var/lib/media-retention/state.json`. It keeps
 report-only mode for at least seven days from that run. Review
 `/var/lib/media-retention/report.json` each day and confirm each candidate path
