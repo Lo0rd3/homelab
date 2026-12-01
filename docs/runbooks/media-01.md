@@ -11,6 +11,10 @@ system disk, and a separate media disk on the Proxmox `media` datastore. The
 tracked Terraform example requests a 100 GiB media disk. This example allocation
 does not state the physical datastore capacity.
 
+The Guest receives the approved Intel GPU through the
+`media-intel-uhd-630` Proxmox PCI mapping. Follow
+`docs/runbooks/proxmox-gpu-passthrough.md` before applying that attachment.
+
 ## Private access model
 
 The containers publish ports 8096 and 5055 only on the Guest's private address,
@@ -47,24 +51,26 @@ been confirmed.
 
 1. Prepare and verify the Proxmox `media` storage through
    `docs/runbooks/proxmox-media-storage.md`.
-2. Set `media_disk.size_gb` to an approved value. Confirm the VM ID, address,
+2. Configure, reboot, and verify the Proxmox host through
+   `docs/runbooks/proxmox-gpu-passthrough.md`.
+3. Set `media_disk.size_gb` to an approved value. Confirm the VM ID, address,
    template ID, and SSH public key.
-3. Apply Terraform through the platform procedure.
-4. Inspect the attached media disk and establish the approved `/srv/media`
+4. Apply Terraform through the platform procedure.
+5. Inspect the attached media disk and establish the approved `/srv/media`
    mount if media will be added.
-5. Apply the Media Service:
+6. Apply the Media Service:
 
    ```bash
    ansible-playbook playbooks/media.yml --limit media-01
    ```
 
-6. Apply the AdGuard rewrites with the untracked AdGuard credentials:
+7. Apply the AdGuard rewrites with the untracked AdGuard credentials:
 
    ```bash
    sh ./run-playbook.sh playbooks/adguard.yml --limit adguard-01
    ```
 
-7. Confirm the local TLS certificate and key exist on `proxy-01`, then apply
+8. Confirm the local TLS certificate and key exist on `proxy-01`, then apply
    the proxy:
 
    ```bash
@@ -72,7 +78,9 @@ been confirmed.
    ```
 
 The Media Service playbook starts Jellyfin and Seerr. It does not start
-acquisition services. It also starts cAdvisor as a separate Compose project at
+acquisition services. It requires `/dev/dri/renderD128`, grants the Guest's
+`render` group access, and passes the device and group ID to Jellyfin.
+The playbook also starts cAdvisor as a separate Compose project at
 `/opt/compose/cadvisor`.
 
 ## Application bootstrap
@@ -83,6 +91,8 @@ credentials in inventory, Compose, command-line arguments, or this repository.
 
 1. Open `https://jellyfin.idios` and complete the Jellyfin setup wizard. Create
    the normal Jellyfin administrator and configure libraries below `/media`.
+   In the playback transcoding settings, select Intel Quick Sync and set the
+   device to `/dev/dri/renderD128`.
 2. Create a dedicated Jellyfin administrator account for Seerr. Use a unique
    password. Do not use a person's Jellyfin account for this integration.
 3. Open `https://requests.idios` and choose Jellyfin during Seerr setup.
@@ -261,7 +271,8 @@ python -m unittest discover -s tests
 ```
 
 These checks do not contact managed infrastructure. They do not prove
-application bootstrap, certificate trust, DNS behavior, or service health.
+application bootstrap, certificate trust, DNS behavior, GPU passthrough, or
+service health.
 
 ## Live validation
 
@@ -269,6 +280,8 @@ After an approved apply, verify on `media-01`:
 
 ```bash
 sudo docker compose -f /opt/compose/media/compose.yml ps
+sudo docker compose -f /opt/compose/media/compose.yml exec jellyfin \
+  test -r /dev/dri/renderD128
 sudo docker compose -f /opt/compose/cadvisor/compose.yml ps
 curl -fsS http://192.168.1.6:8096/health
 curl -fsS http://192.168.1.6:5055/api/v1/settings/public >/dev/null
@@ -286,6 +299,8 @@ curl -I https://requests.idios
 Confirm these application behaviors:
 
 - Jellyfin playback works through `https://jellyfin.idios`.
+- A forced 1080p transcode reports hardware acceleration in the Jellyfin
+  dashboard and logs.
 - Jellyfin Web displays the `Request media` menu link.
 - The link opens `https://requests.idios`.
 - An imported Jellyfin user can sign in to Seerr.

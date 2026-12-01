@@ -1,0 +1,8 @@
+---
+galaxy_info:
+  role_name: proxmox_gpu_passthrough
+  author: homelab
+  description: Guarded Intel GPU isolation and Proxmox PCI mapping
+  license: MIT
+  min_ansible_version: "2.15"
+dependencies: []

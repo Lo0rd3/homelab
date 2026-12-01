@@ -1,0 +1,7 @@
+---
+- name: Configure guarded Intel GPU passthrough on the Proxmox host
+  hosts: proxmox_hosts
+  become: true
+  gather_facts: false
+  roles:
+    - role: proxmox_gpu_passthrough
