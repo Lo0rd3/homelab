@@ -2,7 +2,7 @@
 galaxy_info:
   role_name: media_guest
   author: homelab-repo
-  description: Prepare root-owned runtime paths for the Media Service Guest.
+  description: Run the private Jellyfin and Seerr Media Service.
   license: MIT
   min_ansible_version: '2.14'
   platforms:

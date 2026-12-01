@@ -4,6 +4,25 @@ media_guest_directories:
     mode: '0750'
   - path: /srv/media
     mode: '0750'
+  - path: /srv/media/library
+    mode: '0750'
+  - path: /var/lib/media/jellyfin/config
+    mode: '0750'
+  - path: /var/lib/media/jellyfin/cache
+    mode: '0750'
+  - path: /var/lib/media/seerr/config
+    owner: '1000'
+    group: '1000'
+    mode: '0750'
   - path: /etc/media
     mode: '0700'
 media_guest_runtime_secret_file: /etc/media/secrets.env
+media_guest_compose_path: /opt/compose/media/compose.yml
+media_guest_jellyfin_web_config_path: /etc/media/jellyfin-web-config.json
+media_guest_listen_address: 192.168.1.6
+media_guest_jellyfin_port: 8096
+media_guest_seerr_port: 5055
+media_guest_jellyfin_image: jellyfin/jellyfin:12.0.0
+media_guest_seerr_image: ghcr.io/seerr-team/seerr:v3.3.0
+media_guest_timezone: Europe/Lisbon
+media_guest_deploy: true
