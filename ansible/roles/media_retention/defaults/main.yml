@@ -1,0 +1,6 @@
+media_retention_state_directory: /var/lib/media-retention
+media_retention_script: /usr/local/sbin/homelab-media-retention
+media_retention_timer: /etc/systemd/system/homelab-media-retention.timer
+media_retention_service: /etc/systemd/system/homelab-media-retention.service
+media_retention_secrets: /etc/media/secrets.env
+media_retention_metrics: /var/lib/node_exporter/textfile_collector/media_retention.prom

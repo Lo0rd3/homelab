@@ -1,0 +1,40 @@
+---
+- name: Create durable Media retention state directory
+  ansible.builtin.file:
+    path: "{{ media_retention_state_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Install Media retention runner
+  ansible.builtin.copy:
+    src: retention.py
+    dest: "{{ media_retention_script }}"
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Install Media retention systemd service
+  ansible.builtin.template:
+    src: retention.service.j2
+    dest: "{{ media_retention_service }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd
+
+- name: Install Media retention systemd timer
+  ansible.builtin.template:
+    src: retention.timer.j2
+    dest: "{{ media_retention_timer }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd
+
+- name: Enable daily Media retention report
+  ansible.builtin.systemd:
+    name: homelab-media-retention.timer
+    enabled: true
+    state: started

@@ -7,6 +7,7 @@
     - role: baseline
     - role: docker
     - role: media_library
+    - role: media_retention
     - role: media_guest
     - role: node_exporter
     - role: cadvisor
