@@ -24,6 +24,16 @@ resource "proxmox_virtual_environment_vm" "this" {
     datastore_id = var.disk_datastore_id
   }
 
+  dynamic "disk" {
+    for_each = var.media_disk == null ? [] : [var.media_disk]
+
+    content {
+      interface    = "scsi1"
+      size         = disk.value.size_gb
+      datastore_id = disk.value.datastore_id
+    }
+  }
+
   agent {
     enabled = true
   }

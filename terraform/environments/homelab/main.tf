@@ -10,6 +10,7 @@ module "vms" {
   memory_mb               = each.value.memory_mb
   disk_datastore_id       = each.value.disk_datastore_id
   disk_size_gb            = each.value.disk_size_gb
+  media_disk              = each.value.media_disk
   bridge                  = each.value.bridge
   full_clone              = each.value.full_clone
   network_model           = each.value.network_model

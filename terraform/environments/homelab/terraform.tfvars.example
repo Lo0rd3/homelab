@@ -86,6 +86,33 @@ vms = {
       "ssh-ed25519 replace-me"
     ]
   }
+
+  media = {
+    vm_id                   = 102
+    guest_name              = "media-01"
+    clone_source_vm_id      = 9001
+    disk_datastore_id       = "local"
+    bridge                  = "vmbr0"
+    cpu_cores               = 4
+    memory_mb               = 8192
+    disk_size_gb            = 32
+    media_disk = {
+      # Example allocation. Set this to an approved value that fits the
+      # physical media datastore before applying.
+      datastore_id = "media"
+      size_gb      = 100
+    }
+    full_clone              = true
+    network_model           = "virtio"
+    network_vlan_tag        = null
+    cloud_init_datastore_id = "local"
+    user_name               = "debian"
+    ipv4_address            = "192.168.1.6/24"
+    ipv4_gateway            = "192.168.1.254"
+    ssh_public_keys = [
+      "ssh-ed25519 replace-me"
+    ]
+  }
 }
 
 lxcs = {

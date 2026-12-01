@@ -1,0 +1,9 @@
+---
+media_guest_directories:
+  - path: /opt/compose/media
+    mode: '0750'
+  - path: /srv/media
+    mode: '0750'
+  - path: /etc/media
+    mode: '0700'
+media_guest_runtime_secret_file: /etc/media/secrets.env

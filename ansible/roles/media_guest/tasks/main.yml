@@ -1,0 +1,35 @@
+---
+- name: Validate Media Service Guest role inputs
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Media Service Guest paths must be absolute and directory modes must be strings.
+    that:
+      - media_guest_directories is sequence
+      - media_guest_directories is not string
+      - media_guest_directories | length > 0
+      - media_guest_runtime_secret_file is string
+      - media_guest_runtime_secret_file is match('^/')
+      - item.path is string
+      - item.path is match('^/')
+      - item.mode is string
+      - item.mode is match('^0[0-7]{3}$')
+  loop: "{{ media_guest_directories }}"
+
+- name: Create root-owned Media Service runtime directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop: "{{ media_guest_directories }}"
+
+- name: Create empty root-only Media Service runtime secret file
+  ansible.builtin.file:
+    path: "{{ media_guest_runtime_secret_file }}"
+    state: touch
+    owner: root
+    group: root
+    mode: '0600'
+    access_time: preserve
+    modification_time: preserve

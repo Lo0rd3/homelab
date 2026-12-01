@@ -164,9 +164,10 @@ In Prometheus:
 The tracked extra `node_exporter` targets are backup-01
 (`192.168.1.4:9100`), Proxmox (`192.168.1.1:9100`), tailscale-01
 (`192.168.1.2:9100`), proxy-01 (`192.168.1.3:9100`), vaultwarden-01
-(`192.168.1.5:9100`), the managed replacement (`192.168.1.251:9100`), and
-AdGuard (`192.168.1.252:9100`). The replacement remains expected-down until it
-is provisioned. The obsolete `192.168.1.51:9100` address is not a target.
+(`192.168.1.5:9100`), media-01 (`192.168.1.6:9100`), the managed replacement
+(`192.168.1.251:9100`), and AdGuard (`192.168.1.252:9100`). The replacement
+remains expected-down until it is provisioned. The obsolete
+`192.168.1.51:9100` address is not a target.
 
 ### Validate rendered Prometheus configuration and rules
 

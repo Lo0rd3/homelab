@@ -32,6 +32,12 @@
   roles:
     - role: monitoring
 
+- name: Prepare Media Service runtime paths
+  hosts: media
+  become: true
+  roles:
+    - role: media_guest
+
 - name: Apply Proxmox host TUN setup for tailscale LXC hosts
   hosts: proxmox_hosts
   become: true

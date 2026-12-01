@@ -80,6 +80,24 @@ variable "disk_size_gb" {
   }
 }
 
+variable "media_disk" {
+  description = "Optional media disk attached as scsi1. Its size is an allocation request, not a declaration of physical datastore capacity."
+  type = object({
+    datastore_id = string
+    size_gb      = number
+  })
+  default  = null
+  nullable = true
+
+  validation {
+    condition = var.media_disk == null ? true : (
+      length(trimspace(var.media_disk.datastore_id)) > 0 &&
+      var.media_disk.size_gb >= 1
+    )
+    error_message = "media_disk must be null or define a non-empty datastore_id and size_gb of at least 1."
+  }
+}
+
 variable "bridge" {
   description = "Bridge used by the primary network interface."
   type        = string
