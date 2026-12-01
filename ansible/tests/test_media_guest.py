@@ -43,6 +43,16 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("192.168.1.6:9100", monitoring)
         self.assertIn("192.168.1.6:9100", monitoring_runbook)
 
+    def test_media_role_grants_the_jellyfin_group_render_device_access(self):
+        defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
+        tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
+
+        self.assertIn("media_guest_jellyfin_user:", defaults)
+        self.assertIn("media_guest_render_device:", defaults)
+        self.assertIn("group: render", tasks)
+        self.assertIn("groups: render", tasks)
+        self.assertIn("media_guest_render_device", tasks)
+
     def test_runbook_documents_example_disk_size_and_no_service_start(self):
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
 

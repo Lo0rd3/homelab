@@ -98,6 +98,21 @@ variable "media_disk" {
   }
 }
 
+variable "pci_mapping" {
+  description = "Optional Proxmox PCI resource mapping attached as hostpci0."
+  type        = string
+  default     = null
+  nullable    = true
+
+  validation {
+    condition = (
+      var.pci_mapping == null ||
+      can(regex("^[a-z][a-z0-9-]*$", var.pci_mapping))
+    )
+    error_message = "pci_mapping must be null or a valid Proxmox mapping name."
+  }
+}
+
 variable "bridge" {
   description = "Bridge used by the primary network interface."
   type        = string

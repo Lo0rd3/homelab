@@ -75,6 +75,7 @@ Useful operator docs:
 - `docs/runbooks/proxy-01.md` for the reverse proxy host
 - `docs/runbooks/backup-01.md` for central backup operation and recovery
 - `docs/runbooks/proxmox-media-storage.md` for dedicated Proxmox `media` storage
+- `docs/runbooks/proxmox-gpu-passthrough.md` for guarded Intel GPU passthrough
 - `docs/runbooks/media-01.md` for the Media Service Guest foundation
 - `docs/runbooks/manual-recovery.md` for canonical full-platform and B2 service recovery
 - `docs/runbooks/vaultwarden-migration.md` for Vaultwarden operation, automated backup, and recovery

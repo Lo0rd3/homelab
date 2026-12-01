@@ -7,3 +7,5 @@ media_guest_directories:
   - path: /etc/media
     mode: '0700'
 media_guest_runtime_secret_file: /etc/media/secrets.env
+media_guest_jellyfin_user: jellyfin
+media_guest_render_device: /dev/dri/renderD128

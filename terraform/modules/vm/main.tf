@@ -34,6 +34,16 @@ resource "proxmox_virtual_environment_vm" "this" {
     }
   }
 
+  dynamic "hostpci" {
+    for_each = var.pci_mapping == null ? [] : [var.pci_mapping]
+
+    content {
+      device  = "hostpci0"
+      mapping = hostpci.value
+      rombar  = false
+    }
+  }
+
   agent {
     enabled = true
   }

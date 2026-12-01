@@ -1,0 +1,282 @@
+---
+- name: Validate GPU passthrough role inputs
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      GPU passthrough requires explicit host identifiers, matching
+      confirmations, an approved boot method and the reboot acknowledgement.
+    that:
+      - proxmox_gpu_pci_address is match('^0000:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]$')
+      - proxmox_gpu_device_id is match('^8086:[0-9a-fA-F]{4}$')
+      - proxmox_gpu_confirm_pci_address == proxmox_gpu_pci_address
+      - proxmox_gpu_confirm_device_id == proxmox_gpu_device_id
+      - proxmox_gpu_mapping_name is match('^[a-z][a-z0-9-]*$')
+      - proxmox_gpu_create_mapping is boolean
+      - proxmox_gpu_boot_method in ['grub', 'proxmox-boot-tool']
+      - proxmox_gpu_kernel_cmdline is string
+      - proxmox_gpu_kernel_cmdline | length > 0
+      - "'intel_iommu=on' in proxmox_gpu_kernel_cmdline.split()"
+      - "'iommu=pt' in proxmox_gpu_kernel_cmdline.split()"
+      - proxmox_gpu_confirm_kernel_cmdline == proxmox_gpu_kernel_cmdline
+      - proxmox_gpu_confirm_reboot == 'I understand the Proxmox host must reboot'
+  tags:
+    - preflight
+
+- name: Validate complete PCI mapping inputs
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Mapping creation requires the exact post-reboot IOMMU group and subsystem
+      ID with matching confirmation values.
+    that:
+      - proxmox_gpu_iommu_group is match('^[0-9]+$')
+      - proxmox_gpu_subsystem_id is match('^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$')
+      - proxmox_gpu_confirm_iommu_group == proxmox_gpu_iommu_group
+      - proxmox_gpu_confirm_subsystem_id == proxmox_gpu_subsystem_id
+  when: proxmox_gpu_create_mapping | bool
+  tags:
+    - preflight
+
+- name: Read selected PCI device identity
+  ansible.builtin.command:
+    argv:
+      - lspci
+      - -D
+      - -nn
+      - -s
+      - "{{ proxmox_gpu_pci_address }}"
+  changed_when: false
+  register: proxmox_gpu_lspci
+  tags:
+    - preflight
+
+- name: Verify selected Intel GPU identity
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      {{ proxmox_gpu_pci_address }} is not the confirmed Intel display device
+      with ID {{ proxmox_gpu_device_id }}.
+    that:
+      - proxmox_gpu_lspci.stdout | length > 0
+      - proxmox_gpu_lspci.stdout is search('VGA compatible controller|Display controller')
+      - proxmox_gpu_lspci.stdout | lower is search('\\[' ~ (proxmox_gpu_device_id | lower) ~ '\\]')
+      - proxmox_gpu_lspci.stdout | lower is search('8086:')
+  tags:
+    - preflight
+
+- name: Check whether selected GPU has an IOMMU group before reboot
+  ansible.builtin.stat:
+    path: "/sys/bus/pci/devices/{{ proxmox_gpu_pci_address }}/iommu_group"
+  register: proxmox_gpu_iommu_group_stat
+  tags:
+    - preflight
+
+- name: Report pre-reboot IOMMU group status
+  ansible.builtin.debug:
+    msg: >-
+      The selected GPU {{
+        'already has' if proxmox_gpu_iommu_group_stat.stat.exists else
+        'does not yet have'
+      }} an iommu_group. The verification after reboot requires one.
+  tags:
+    - preflight
+
+- name: Require an IOMMU group before mapping creation
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      The selected GPU has no IOMMU group. Reboot after the host configuration
+      phase and verify IOMMU before creating the PCI mapping.
+    that:
+      - proxmox_gpu_iommu_group_stat.stat.exists
+  when: proxmox_gpu_create_mapping | bool
+  tags:
+    - preflight
+
+- name: Read selected GPU IOMMU group
+  ansible.builtin.command:
+    argv:
+      - readlink
+      - -f
+      - "/sys/bus/pci/devices/{{ proxmox_gpu_pci_address }}/iommu_group"
+  changed_when: false
+  register: proxmox_gpu_actual_iommu_group
+  when: proxmox_gpu_create_mapping | bool
+  tags:
+    - preflight
+
+- name: Read selected GPU subsystem vendor
+  ansible.builtin.command:
+    argv:
+      - cat
+      - "/sys/bus/pci/devices/{{ proxmox_gpu_pci_address }}/subsystem_vendor"
+  changed_when: false
+  register: proxmox_gpu_actual_subsystem_vendor
+  when: proxmox_gpu_create_mapping | bool
+  tags:
+    - preflight
+
+- name: Read selected GPU subsystem device
+  ansible.builtin.command:
+    argv:
+      - cat
+      - "/sys/bus/pci/devices/{{ proxmox_gpu_pci_address }}/subsystem_device"
+  changed_when: false
+  register: proxmox_gpu_actual_subsystem_device
+  when: proxmox_gpu_create_mapping | bool
+  tags:
+    - preflight
+
+- name: Verify complete PCI mapping identity
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      The confirmed IOMMU group or subsystem ID does not match the selected
+      GPU's sysfs identity.
+    that:
+      - proxmox_gpu_actual_iommu_group.stdout | basename == proxmox_gpu_iommu_group
+      - >-
+        (
+          proxmox_gpu_actual_subsystem_vendor.stdout | regex_replace('^0x', '')
+        ) ~ ':' ~ (
+          proxmox_gpu_actual_subsystem_device.stdout | regex_replace('^0x', '')
+        ) == proxmox_gpu_subsystem_id | lower
+  when: proxmox_gpu_create_mapping | bool
+  tags:
+    - preflight
+
+- name: Check requested Proxmox boot configuration file
+  ansible.builtin.stat:
+    path: >-
+      {{
+        '/etc/default/grub'
+        if proxmox_gpu_boot_method == 'grub'
+        else '/etc/kernel/cmdline'
+      }}
+  register: proxmox_gpu_boot_config
+  tags:
+    - preflight
+
+- name: Verify requested Proxmox boot method
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      The selected boot method does not match an existing Proxmox boot
+      configuration file.
+    that:
+      - proxmox_gpu_boot_config.stat.exists
+  tags:
+    - preflight
+
+- name: Configure VFIO modules
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/vfio.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      vfio
+      vfio_iommu_type1
+      vfio_pci
+  notify: Rebuild Proxmox initramfs
+
+- name: Isolate the confirmed Intel GPU for VFIO
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/vfio.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      options vfio-pci ids={{ proxmox_gpu_device_id }} disable_vga=1
+      softdep i915 pre: vfio-pci
+  notify: Rebuild Proxmox initramfs
+
+- name: Set confirmed GRUB kernel command line
+  ansible.builtin.lineinfile:
+    path: /etc/default/grub
+    regexp: '^GRUB_CMDLINE_LINUX_DEFAULT='
+    line: 'GRUB_CMDLINE_LINUX_DEFAULT="{{ proxmox_gpu_kernel_cmdline }}"'
+  when: proxmox_gpu_boot_method == 'grub'
+  notify:
+    - Update GRUB
+    - Rebuild Proxmox initramfs
+
+- name: Set confirmed Proxmox boot tool kernel command line
+  ansible.builtin.copy:
+    dest: /etc/kernel/cmdline
+    owner: root
+    group: root
+    mode: '0644'
+    content: "{{ proxmox_gpu_kernel_cmdline }}\n"
+  when: proxmox_gpu_boot_method == 'proxmox-boot-tool'
+  notify:
+    - Refresh Proxmox boot entries
+    - Rebuild Proxmox initramfs
+
+- name: Read existing PCI resource mapping
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - get
+      - "/cluster/mapping/pci/{{ proxmox_gpu_mapping_name }}"
+      - --output-format
+      - json
+  changed_when: false
+  failed_when: false
+  register: proxmox_gpu_existing_mapping
+  when: proxmox_gpu_create_mapping | bool
+
+- name: Create named PCI resource mapping
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - create
+      - /cluster/mapping/pci
+      - --id
+      - "{{ proxmox_gpu_mapping_name }}"
+      - --map
+      - >-
+        {{
+          [
+            'node=' ~ inventory_hostname,
+            'path=' ~ proxmox_gpu_pci_address,
+            'id=' ~ proxmox_gpu_device_id,
+            'iommugroup=' ~ proxmox_gpu_iommu_group,
+            'subsystem-id=' ~ proxmox_gpu_subsystem_id
+          ] | join(',')
+        }}
+  when:
+    - proxmox_gpu_create_mapping | bool
+    - proxmox_gpu_existing_mapping.rc != 0
+
+- name: Read named PCI resource mapping
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - get
+      - "/cluster/mapping/pci/{{ proxmox_gpu_mapping_name }}"
+      - --output-format
+      - json
+  changed_when: false
+  register: proxmox_gpu_mapping
+  when: proxmox_gpu_create_mapping | bool
+
+- name: Verify named PCI resource mapping
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Existing mapping {{ proxmox_gpu_mapping_name }} does not contain the
+      confirmed node and PCI address. Remove or correct it manually.
+    that:
+      - >-
+        (
+          (proxmox_gpu_mapping.stdout | from_json)['map'] |
+          selectattr('node', 'equalto', inventory_hostname) |
+          selectattr('path', 'equalto', proxmox_gpu_pci_address) |
+          selectattr('id', 'equalto', proxmox_gpu_device_id) |
+          selectattr('iommugroup', 'equalto', proxmox_gpu_iommu_group | int) |
+          selectattr('subsystem-id', 'equalto', proxmox_gpu_subsystem_id) |
+          list |
+          length
+        ) == 1
+  when: proxmox_gpu_create_mapping | bool

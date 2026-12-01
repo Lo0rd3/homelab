@@ -102,6 +102,7 @@ vms = {
       datastore_id = "media"
       size_gb      = 100
     }
+    pci_mapping            = "media-intel-uhd-630"
     full_clone              = true
     network_model           = "virtio"
     network_vlan_tag        = null
