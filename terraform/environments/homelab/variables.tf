@@ -27,13 +27,17 @@ variable "target_node_name" {
 variable "vms" {
   description = "Configuration for VM-based workloads keyed by service name."
   type = map(object({
-    vm_id                   = optional(number)
-    guest_name              = string
-    clone_source_vm_id      = number
-    cpu_cores               = number
-    memory_mb               = number
-    disk_datastore_id       = string
-    disk_size_gb            = number
+    vm_id              = optional(number)
+    guest_name         = string
+    clone_source_vm_id = number
+    cpu_cores          = number
+    memory_mb          = number
+    disk_datastore_id  = string
+    disk_size_gb       = number
+    media_disk = optional(object({
+      datastore_id = string
+      size_gb      = number
+    }))
     bridge                  = string
     full_clone              = optional(bool, true)
     network_model           = optional(string, "virtio")
@@ -55,12 +59,16 @@ variable "vms" {
       vm.cpu_cores >= 1 &&
       vm.memory_mb >= 512 &&
       vm.disk_size_gb >= 1 &&
+      (vm.media_disk == null ? true : (
+        length(trimspace(vm.media_disk.datastore_id)) > 0 &&
+        vm.media_disk.size_gb >= 1
+      )) &&
       length(trimspace(vm.disk_datastore_id)) > 0 &&
       length(trimspace(vm.bridge)) > 0 &&
       length(trimspace(vm.cloud_init_datastore_id)) > 0 &&
       length(trimspace(vm.user_name)) > 0
     ])
-    error_message = "Each VM must define a non-empty name, an optional positive VM ID, clone source, valid sizing, and non-empty datastore, bridge, cloud-init datastore, and user values."
+    error_message = "Each VM must define a non-empty name, an optional positive VM ID, clone source, valid sizing, an optional valid media disk, and non-empty datastore, bridge, cloud-init datastore, and user values."
   }
 
   validation {

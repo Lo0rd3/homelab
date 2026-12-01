@@ -86,6 +86,7 @@ ansible-playbook playbooks/monitoring.yml --syntax-check
 ansible-playbook playbooks/tailscale.yml --syntax-check
 sh ./run-playbook.sh playbooks/proxy.yml --syntax-check
 ansible-playbook playbooks/adguard.yml --syntax-check
+ansible-playbook playbooks/media.yml --syntax-check
 ```
 
 ## 4. Apply Ansible
@@ -112,6 +113,7 @@ sh ./run-playbook.sh playbooks/proxy.yml --limit proxy-01
 ansible-playbook playbooks/vaultwarden.yml --limit vaultwarden-01
 ansible-playbook playbooks/site.yml --limit adguard-01
 ansible-playbook playbooks/backup.yml
+ansible-playbook playbooks/media.yml --limit media-01
 ```
 
 If a playbook needs a secret at runtime, I want to pass it in as an external var instead of storing it in Git.
