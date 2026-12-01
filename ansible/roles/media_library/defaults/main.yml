@@ -1,0 +1,34 @@
+---
+media_library_compose_directory: /opt/compose/media-library
+media_library_compose_path: "{{ media_library_compose_directory }}/compose.yml"
+media_library_runtime_secret_file: /etc/media/secrets.env
+media_library_bootstrap_path: /usr/local/libexec/homelab-media-library-bootstrap
+media_library_data_root: /srv/media
+media_library_config_root: /srv/media-config
+media_library_uid: 1000
+media_library_gid: 1000
+media_library_sonarr_image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls5
+media_library_radarr_image: lscr.io/linuxserver/radarr:6.4.4.10685-ls326
+media_library_sonarr_port: 8989
+media_library_radarr_port: 7878
+media_library_timezone: Etc/UTC
+media_library_deploy: true
+media_library_require_data_mount: true
+
+# Every import source and destination is below one filesystem root. Docker sees
+# the same root as /data, so completed-download imports can use hard links.
+media_library_directories:
+  - /srv/media/movies
+  - /srv/media/tv
+  - /srv/media/downloads/complete/movies
+  - /srv/media/downloads/complete/tv
+  - /srv/media/downloads/incomplete
+  - /srv/media-config
+  - /srv/media-config/sonarr
+  - /srv/media-config/radarr
+
+# Jellyfin should receive only these paths. The incomplete staging directory is
+# outside both libraries.
+media_library_jellyfin_library_paths:
+  - /srv/media/movies
+  - /srv/media/tv

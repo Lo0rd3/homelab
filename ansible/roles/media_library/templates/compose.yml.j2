@@ -1,0 +1,31 @@
+---
+services:
+  sonarr:
+    image: {{ media_library_sonarr_image }}
+    restart: unless-stopped
+    environment:
+      PUID: "{{ media_library_uid }}"
+      PGID: "{{ media_library_gid }}"
+      TZ: "{{ media_library_timezone }}"
+      UMASK: "002"
+      SONARR__AUTH__APIKEY: "${SONARR_API_KEY:?Set SONARR_API_KEY in the protected runtime secret file}"
+    ports:
+      - "127.0.0.1:{{ media_library_sonarr_port }}:8989"
+    volumes:
+      - {{ media_library_config_root }}/sonarr:/config
+      - {{ media_library_data_root }}:/data
+
+  radarr:
+    image: {{ media_library_radarr_image }}
+    restart: unless-stopped
+    environment:
+      PUID: "{{ media_library_uid }}"
+      PGID: "{{ media_library_gid }}"
+      TZ: "{{ media_library_timezone }}"
+      UMASK: "002"
+      RADARR__AUTH__APIKEY: "${RADARR_API_KEY:?Set RADARR_API_KEY in the protected runtime secret file}"
+    ports:
+      - "127.0.0.1:{{ media_library_radarr_port }}:7878"
+    volumes:
+      - {{ media_library_config_root }}/radarr:/config
+      - {{ media_library_data_root }}:/data

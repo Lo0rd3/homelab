@@ -57,6 +57,82 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("group_add:", compose)
         self.assertIn("getent_group['render'][1]", compose)
 
+    def test_library_services_use_pinned_images_and_one_media_mount(self):
+        defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
+        compose = (
+            ROOT / "roles/media_library/templates/compose.yml.j2"
+        ).read_text()
+
+        self.assertRegex(
+            defaults,
+            r"media_library_sonarr_image: [^\s]+:[0-9][^\s]*",
+        )
+        self.assertRegex(
+            defaults,
+            r"media_library_radarr_image: [^\s]+:[0-9][^\s]*",
+        )
+        self.assertEqual(compose.count("{{ media_library_data_root }}:/data"), 2)
+        self.assertNotIn("/data/downloads/incomplete:/", compose)
+        self.assertIn("127.0.0.1:", compose)
+        self.assertIn(
+            "media_library_compose_directory: /opt/compose/media-library",
+            defaults,
+        )
+        tasks = (ROOT / "roles/media_library/tasks/main.yml").read_text()
+        self.assertIn("media_library_require_data_mount", tasks)
+        self.assertIn("ansible_facts['mounts']", tasks)
+
+    def test_media_layout_keeps_import_paths_on_one_filesystem(self):
+        defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
+
+        for path in (
+            "/srv/media/movies",
+            "/srv/media/tv",
+            "/srv/media/downloads/complete/movies",
+            "/srv/media/downloads/complete/tv",
+            "/srv/media/downloads/incomplete",
+        ):
+            self.assertIn(path, defaults)
+
+        jellyfin_compose = (
+            ROOT / "roles/media_guest/templates/compose.yml.j2"
+        ).read_text()
+        self.assertIn("/srv/media/movies:/media/movies:ro", jellyfin_compose)
+        self.assertIn("/srv/media/tv:/media/tv:ro", jellyfin_compose)
+        self.assertNotIn("/srv/media/downloads", jellyfin_compose)
+
+    def test_bootstrap_contract_has_hevc_caps_and_no_integrations(self):
+        bootstrap = (
+            ROOT / "roles/media_library/templates/bootstrap.py.j2"
+        ).read_text()
+
+        self.assertIn("1080p HEVC", bootstrap)
+        self.assertIn("8192", bootstrap)
+        self.assertIn("3072", bootstrap)
+        self.assertIn('profile["minFormatScore"] = 100', bootstrap)
+        self.assertIn('settings["copyUsingHardlinks"] = True', bootstrap)
+        self.assertIn("2160p", bootstrap)
+        for forbidden in (
+            "downloadclient",
+            "indexer",
+            "provider",
+            "tracker",
+            "account",
+        ):
+            self.assertNotIn(forbidden, bootstrap.lower())
+
+    def test_runbook_documents_import_and_storage_validation(self):
+        runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
+
+        self.assertIn("/data/downloads/complete/movies", runbook)
+        self.assertIn("/data/downloads/complete/tv", runbook)
+        self.assertIn("/data/downloads/incomplete", runbook)
+        self.assertIn("hard-link", runbook)
+        self.assertIn("1080p HEVC", runbook)
+        self.assertIn("8 GiB", runbook)
+        self.assertIn("3 GiB", runbook)
+        self.assertIn("no indexers", runbook.lower())
+
     def test_runbook_documents_example_disk_size_and_no_service_start(self):
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
 

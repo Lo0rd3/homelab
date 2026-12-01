@@ -21,8 +21,21 @@
       - media_guest_jellyfin_image is not search(':latest$')
       - media_guest_seerr_image is not search(':latest$')
       - media_guest_deploy is boolean
+      - media_guest_require_data_mount is boolean
       - media_guest_render_device is match('^/dev/dri/renderD[0-9]+$')
   loop: "{{ media_guest_directories }}"
+
+- name: Require the dedicated Media Service filesystem
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Mount the dedicated media disk at /srv/media before starting the Media
+      Service.
+    that:
+      - >-
+        not media_guest_require_data_mount
+        or '/srv/media'
+        in (ansible_facts['mounts'] | map(attribute='mount') | list)
 
 - name: Create Media Service runtime directories
   ansible.builtin.file:

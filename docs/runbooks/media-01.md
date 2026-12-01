@@ -30,22 +30,22 @@ advertised `192.168.1.0/24` subnet route and split DNS.
 Ansible creates these paths:
 
 - `/opt/compose/media` for the generated Compose file
+- `/opt/compose/media-library` for the Sonarr and Radarr Compose file
 - `/var/lib/media/jellyfin` for Jellyfin configuration and cache
 - `/var/lib/media/seerr` for Seerr configuration
-- `/srv/media/library` for media mounted read-only in Jellyfin
-- `/etc/media/secrets.env` for runtime secrets
+- `/srv/media-config` for Sonarr and Radarr configuration
+- `/srv/media` for the media filesystem
+- `/etc/media/secrets.env` for the Sonarr and Radarr API keys
 - `/var/lib/node_exporter/textfile_collector` for Media Service metrics
 
 Ansible keeps `/etc/media/secrets.env` outside Git with `root:root` ownership
-and mode `0600`. Supply future container secrets through an approved external
-secret process. Never commit the file or its values. Seerr runs as UID 1000, so
-Ansible owns `/var/lib/media/seerr/config` as UID and GID 1000. Application data
-is Operator-managed data, not a secret file.
+and mode `0600`. The API keys enter only the applicable Sonarr or Radarr
+container. Jellyfin and Seerr do not receive them. Application data is
+Operator-managed data.
 
-The playbook does not partition, format, or mount the separate media disk. Check
-the disk and establish the approved persistent mount at `/srv/media` before
-adding media. Do not format a disk until its identity and backup status have
-been confirmed.
+Seerr runs as UID 1000, so Ansible owns `/var/lib/media/seerr/config` as UID and
+GID 1000. The playbook does not partition, format, or mount the separate media
+disk. Confirm the disk identity before formatting it or adding media.
 
 ## Apply order
 
@@ -56,32 +56,89 @@ been confirmed.
 3. Set `media_disk.size_gb` to an approved value. Confirm the VM ID, address,
    template ID, and SSH public key.
 4. Apply Terraform through the platform procedure.
-5. Inspect the attached media disk and establish the approved `/srv/media`
-   mount if media will be added.
-6. Apply the Media Service:
+5. Inspect the attached `scsi1` disk. Confirm its identity and that it contains
+   no data. Create a filesystem only on the confirmed disk, add its filesystem
+   UUID to `/etc/fstab`, and mount it at `/srv/media`.
+6. Create two independent 32-character hexadecimal API keys on a trusted
+   operator machine. Write them to `/etc/media/secrets.env` on the Guest:
+
+   ```text
+   SONARR_API_KEY=<random Sonarr API key>
+   RADARR_API_KEY=<different random Radarr API key>
+   ```
+
+   Set ownership to `root:root` and mode to `0600`. Do not reuse or commit the
+   keys. The playbook stops before container startup when Compose cannot read
+   both keys.
+7. Apply the Media Service:
 
    ```bash
    ansible-playbook playbooks/media.yml --limit media-01
    ```
 
-7. Apply the AdGuard rewrites with the untracked AdGuard credentials:
+8. Apply the AdGuard rewrites with the untracked AdGuard credentials:
 
    ```bash
    sh ./run-playbook.sh playbooks/adguard.yml --limit adguard-01
    ```
 
-8. Confirm the local TLS certificate and key exist on `proxy-01`, then apply
+9. Confirm the local TLS certificate and key exist on `proxy-01`, then apply
    the proxy:
 
    ```bash
    sh ./run-playbook.sh playbooks/proxy.yml --limit proxy-01
    ```
 
-The Media Service playbook starts Jellyfin and Seerr. It does not start
-acquisition services. It requires `/dev/dri/renderD128`, grants the Guest's
+The Media Service playbook starts Jellyfin, Seerr, Sonarr, and Radarr. It does
+not start acquisition services. It requires `/dev/dri/renderD128`, grants the Guest's
 `render` group access, and passes the device and group ID to Jellyfin.
 The playbook also starts cAdvisor as a separate Compose project at
 `/opt/compose/cadvisor`.
+
+## Storage and import policy
+
+The Guest uses one media filesystem:
+
+```text
+/srv/media/
+├── movies/
+├── tv/
+└── downloads/
+    ├── complete/
+    │   ├── movies/
+    │   └── tv/
+    └── incomplete/
+```
+
+Sonarr and Radarr receive `/srv/media` as `/data`. Configure a future download
+client with `/data/downloads/complete/movies` and
+`/data/downloads/complete/tv` as completed paths. Use
+`/data/downloads/incomplete` for staging. The common `/data` mount and tracked
+Servarr setting permit hard-link imports.
+
+Jellyfin receives only `/srv/media/movies` as `/media/movies` and
+`/srv/media/tv` as `/media/tv`. It does not receive downloads, so incomplete
+files cannot appear in its libraries.
+
+## Library-management policy
+
+The playbook creates `/data/tv` in Sonarr and `/data/movies` in Radarr. It
+creates an idempotent `1080p HEVC` profile in each service. The profile:
+
+- permits only 1080p qualities and excludes 2160p and other 4K qualities
+- allows upgrades through the highest available 1080p quality
+- requires an HEVC, H.265, or x265 release title
+- caps a Radarr film release at 8 GiB
+- caps a Sonarr episode release at 3 GiB, the one-hour episode limit
+- enables hard-link imports
+
+Tracked configuration creates no indexers, download clients, sources,
+providers, trackers, accounts, or download credentials.
+
+After an approved apply, add films in Radarr with `/data/movies` and the
+`1080p HEVC` profile. Add series in Sonarr with `/data/tv` and the same profile.
+Select wanted seasons and enable future-episode monitoring. Title selection is
+Operator-managed data.
 
 ## Application bootstrap
 
@@ -90,7 +147,8 @@ Use a password manager to generate and retain the passwords. Do not put these
 credentials in inventory, Compose, command-line arguments, or this repository.
 
 1. Open `https://jellyfin.idios` and complete the Jellyfin setup wizard. Create
-   the normal Jellyfin administrator and configure libraries below `/media`.
+   the normal Jellyfin administrator and configure libraries at `/media/movies`
+   and `/media/tv`.
    In the playback transcoding settings, select Intel Quick Sync and set the
    device to `/dev/dri/renderD128`.
 2. Create a dedicated Jellyfin administrator account for Seerr. Use a unique
@@ -170,7 +228,9 @@ Later Media Service roles can add exact paths through
 database or `sqlite_directory` for a directory that contains only SQLite
 databases. Both modes use SQLite's online backup command. File and directory
 modes are available for configuration and non-database request-history
-formats.
+formats. Sonarr and Radarr configuration is not in the current backup source
+list. Record monitored series and films as Operator-managed data before a
+Rebuild.
 
 The exporter rejects `/etc/media/secrets.env`, `/srv/media`,
 `/var/lib/media/jellyfin/cache`, and any path below them as a source. The
@@ -280,6 +340,7 @@ After an approved apply, verify on `media-01`:
 
 ```bash
 sudo docker compose -f /opt/compose/media/compose.yml ps
+sudo docker compose -f /opt/compose/media-library/compose.yml ps
 sudo docker compose -f /opt/compose/media/compose.yml exec jellyfin \
   test -r /dev/dri/renderD128
 sudo docker compose -f /opt/compose/cadvisor/compose.yml ps
@@ -299,6 +360,14 @@ curl -I https://requests.idios
 Confirm these application behaviors:
 
 - Jellyfin playback works through `https://jellyfin.idios`.
+- Sonarr and Radarr report healthy APIs on `127.0.0.1:8989` and
+  `127.0.0.1:7878`.
+- The `1080p HEVC` profile permits only 1080p, has the highest 1080p quality as
+  its cutoff, and enforces the 8 GiB film and 3 GiB episode caps.
+- A disposable import shares device and inode numbers with its completed
+  download source. Confirm with `stat -c '%d:%i %n'`.
+- The incomplete downloads directory is absent from Jellyfin's mounts and
+  libraries.
 - A forced 1080p transcode reports hardware acceleration in the Jellyfin
   dashboard and logs.
 - Jellyfin Web displays the `Request media` menu link.

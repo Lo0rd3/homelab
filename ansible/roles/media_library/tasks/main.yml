@@ -1,0 +1,146 @@
+---
+- name: Validate Media Service library role inputs
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Media library management requires Debian 12, absolute paths, numeric
+      service identities, and version-pinned Sonarr and Radarr images.
+    that:
+      - ansible_facts['distribution'] == 'Debian'
+      - ansible_facts['distribution_major_version'] == '12'
+      - media_library_deploy is boolean
+      - media_library_require_data_mount is boolean
+      - media_library_compose_directory is match('^/')
+      - media_library_compose_path is match('^/')
+      - media_library_runtime_secret_file is match('^/')
+      - media_library_bootstrap_path is match('^/')
+      - media_library_data_root is match('^/')
+      - media_library_config_root is match('^/')
+      - media_library_uid | int >= 0
+      - media_library_gid | int >= 0
+      - media_library_sonarr_image is match('^[a-z0-9][a-z0-9._/-]*:[0-9][A-Za-z0-9._-]*$')
+      - media_library_radarr_image is match('^[a-z0-9][a-z0-9._/-]*:[0-9][A-Za-z0-9._-]*$')
+      - item is match('^/')
+      - item == media_library_data_root or item is match('^' + media_library_data_root + '/')
+        or item == media_library_config_root or item is match('^' + media_library_config_root + '/')
+  loop: "{{ media_library_directories }}"
+
+- name: Require the dedicated Media Service filesystem
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Mount the dedicated media disk at {{ media_library_data_root }} before
+      creating the library layout or starting Sonarr and Radarr.
+    that:
+      - >-
+        not media_library_require_data_mount
+        or media_library_data_root
+        in (ansible_facts['mounts'] | map(attribute='mount') | list)
+
+- name: Create the Media Service library Compose directory
+  ansible.builtin.file:
+    path: "{{ media_library_compose_directory }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Create the protected runtime secret file
+  ansible.builtin.file:
+    path: "{{ media_library_runtime_secret_file }}"
+    state: touch
+    owner: root
+    group: root
+    mode: '0600'
+    access_time: preserve
+    modification_time: preserve
+
+- name: Create Media Service library directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ media_library_uid }}"
+    group: "{{ media_library_gid }}"
+    mode: '0775'
+  loop: "{{ media_library_directories }}"
+
+- name: Render Media Service Docker Compose definition
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ media_library_compose_path }}"
+    owner: root
+    group: root
+    mode: '0640'
+
+- name: Link Compose interpolation to the protected runtime secret file
+  ansible.builtin.file:
+    src: "{{ media_library_runtime_secret_file }}"
+    dest: "{{ media_library_compose_directory }}/.env"
+    state: link
+    owner: root
+    group: root
+    force: true
+
+- name: Install Media Service library bootstrap
+  ansible.builtin.template:
+    src: bootstrap.py.j2
+    dest: "{{ media_library_bootstrap_path }}"
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Inspect Media Service runtime secret file
+  ansible.builtin.stat:
+    path: "{{ media_library_runtime_secret_file }}"
+  register: media_library_runtime_secret_file_stat
+  when: media_library_deploy
+
+- name: Require protected Media Service runtime API secrets
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Populate {{ media_library_runtime_secret_file }} with SONARR_API_KEY and
+      RADARR_API_KEY, owned by root:root with mode 0600.
+    that:
+      - media_library_runtime_secret_file_stat.stat.exists
+      - media_library_runtime_secret_file_stat.stat.isreg
+      - media_library_runtime_secret_file_stat.stat.pw_name == 'root'
+      - media_library_runtime_secret_file_stat.stat.gr_name == 'root'
+      - media_library_runtime_secret_file_stat.stat.mode == '0600'
+  when: media_library_deploy
+
+- name: Validate Media Service Docker Compose definition
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --env-file
+      - "{{ media_library_runtime_secret_file }}"
+      - -f
+      - "{{ media_library_compose_path }}"
+      - config
+      - --quiet
+  changed_when: false
+  when: media_library_deploy
+
+- name: Start Media Service library containers
+  community.docker.docker_compose_v2:
+    project_src: "{{ media_library_compose_directory }}"
+    project_name: media-library
+    files:
+      - "{{ media_library_compose_path | basename }}"
+    state: present
+    pull: policy
+    recreate: auto
+    remove_orphans: false
+    wait: true
+    wait_timeout: 120
+  when: media_library_deploy
+
+- name: Apply Media Service library policy
+  ansible.builtin.command:
+    argv:
+      - "{{ media_library_bootstrap_path }}"
+  changed_when: false
+  no_log: true
+  when: media_library_deploy
