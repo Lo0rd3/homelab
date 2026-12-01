@@ -4,7 +4,7 @@
     quiet: true
     fail_msg: >-
       Media library management requires Debian 12, absolute paths, numeric
-      service identities, and version-pinned Sonarr and Radarr images.
+      service identities, and version-pinned Media Service images.
     that:
       - ansible_facts['distribution'] == 'Debian'
       - ansible_facts['distribution_major_version'] == '12'
@@ -20,6 +20,10 @@
       - media_library_gid | int >= 0
       - media_library_sonarr_image is match('^[a-z0-9][a-z0-9._/-]*:[0-9][A-Za-z0-9._-]*$')
       - media_library_radarr_image is match('^[a-z0-9][a-z0-9._/-]*:[0-9][A-Za-z0-9._-]*$')
+      - media_library_prowlarr_image is match('^[a-z0-9][a-z0-9._/-]*:[0-9][A-Za-z0-9._-]*$')
+      - media_library_bazarr_image is match('^[a-z0-9][a-z0-9._/-]*:[0-9][A-Za-z0-9._-]*$')
+      - media_library_sabnzbd_image is match('^[a-z0-9][a-z0-9._/-]*:[0-9][A-Za-z0-9._-]*$')
+      - media_library_qbittorrent_image is match('^[a-z0-9][a-z0-9._/-]*:[0-9][A-Za-z0-9._-]*$')
       - item is match('^/')
       - item == media_library_data_root or item is match('^' + media_library_data_root + '/')
         or item == media_library_config_root or item is match('^' + media_library_config_root + '/')

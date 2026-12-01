@@ -10,7 +10,7 @@ services:
       UMASK: "002"
       SONARR__AUTH__APIKEY: "${SONARR_API_KEY:?Set SONARR_API_KEY in the protected runtime secret file}"
     ports:
-      - "127.0.0.1:{{ media_library_sonarr_port }}:8989"
+      - "{{ media_library_listen_address }}:{{ media_library_sonarr_port }}:8989"
     volumes:
       - {{ media_library_config_root }}/sonarr:/config
       - {{ media_library_data_root }}:/data
@@ -25,7 +25,59 @@ services:
       UMASK: "002"
       RADARR__AUTH__APIKEY: "${RADARR_API_KEY:?Set RADARR_API_KEY in the protected runtime secret file}"
     ports:
-      - "127.0.0.1:{{ media_library_radarr_port }}:7878"
+      - "{{ media_library_listen_address }}:{{ media_library_radarr_port }}:7878"
     volumes:
       - {{ media_library_config_root }}/radarr:/config
       - {{ media_library_data_root }}:/data
+
+  prowlarr:
+    image: {{ media_library_prowlarr_image }}
+    restart: unless-stopped
+    environment:
+      PUID: "{{ media_library_uid }}"
+      PGID: "{{ media_library_gid }}"
+      TZ: "{{ media_library_timezone }}"
+    ports:
+      - "{{ media_library_listen_address }}:{{ media_library_prowlarr_port }}:9696"
+    volumes:
+      - {{ media_library_config_root }}/prowlarr:/config
+
+  bazarr:
+    image: {{ media_library_bazarr_image }}
+    restart: unless-stopped
+    environment:
+      PUID: "{{ media_library_uid }}"
+      PGID: "{{ media_library_gid }}"
+      TZ: "{{ media_library_timezone }}"
+    ports:
+      - "{{ media_library_listen_address }}:{{ media_library_bazarr_port }}:6767"
+    volumes:
+      - {{ media_library_config_root }}/bazarr:/config
+      - {{ media_library_data_root }}:/data
+
+  sabnzbd:
+    image: {{ media_library_sabnzbd_image }}
+    restart: unless-stopped
+    environment:
+      PUID: "{{ media_library_uid }}"
+      PGID: "{{ media_library_gid }}"
+      TZ: "{{ media_library_timezone }}"
+    ports:
+      - "{{ media_library_listen_address }}:{{ media_library_sabnzbd_port }}:8080"
+    volumes:
+      - {{ media_library_config_root }}/sabnzbd:/config
+      - {{ media_library_data_root }}/downloads:/data/downloads
+
+  qbittorrent:
+    image: {{ media_library_qbittorrent_image }}
+    restart: unless-stopped
+    environment:
+      PUID: "{{ media_library_uid }}"
+      PGID: "{{ media_library_gid }}"
+      TZ: "{{ media_library_timezone }}"
+      WEBUI_PORT: "8080"
+    ports:
+      - "{{ media_library_listen_address }}:{{ media_library_qbittorrent_port }}:8080"
+    volumes:
+      - {{ media_library_config_root }}/qbittorrent:/config
+      - {{ media_library_data_root }}/downloads:/data/downloads
