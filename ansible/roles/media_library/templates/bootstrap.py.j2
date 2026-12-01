@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Apply the tracked Sonarr and Radarr library-management policy."""
+
+import copy
+import json
+import time
+import urllib.error
+import urllib.request
+
+
+PROFILE_NAME = "1080p HEVC"
+HEVC_PATTERN = r"\b(?:x|h)[ ._-]?265\b|\bhevc\b"
+FILM_MAX_MIB = 8192
+EPISODE_MAX_MIB = 3072
+
+
+def read_secrets(path):
+    values = {}
+    with open(path, encoding="utf-8") as secret_file:
+        for raw_line in secret_file:
+            line = raw_line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                name, value = line.split("=", 1)
+                values[name.strip()] = value.strip()
+    return values
+
+
+class Servarr:
+    def __init__(self, name, port, api_key):
+        self.name = name
+        self.base_url = f"http://127.0.0.1:{port}/api/v3"
+        self.api_key = api_key
+
+    def request(self, method, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(
+            f"{self.base_url}/{path}",
+            data=data,
+            method=method,
+            headers={
+                "Content-Type": "application/json",
+                "X-Api-Key": self.api_key,
+            },
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.load(response) if response.length != 0 else None
+
+    def wait(self):
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            try:
+                self.request("GET", "system/status")
+                return
+            except (OSError, urllib.error.HTTPError):
+                time.sleep(2)
+        raise RuntimeError(f"{self.name} API did not become ready")
+
+    def ensure_root_folder(self, path):
+        folders = self.request("GET", "rootfolder")
+        if not any(folder["path"] == path for folder in folders):
+            self.request("POST", "rootfolder", {"path": path})
+
+    def ensure_hardlink_imports(self):
+        settings = self.request("GET", "config/mediamanagement")
+        settings["copyUsingHardlinks"] = True
+        self.request(
+            "PUT", f"config/mediamanagement/{settings['id']}", settings
+        )
+
+    def custom_format_specification(self, implementation, values):
+        schemas = self.request("GET", "customformat/schema")
+        schema = next(
+            item for item in schemas if item["implementation"] == implementation
+        )
+        specification = {
+            "name": schema.get("implementationName", implementation),
+            "implementation": implementation,
+            "negate": False,
+            "required": True,
+            "fields": copy.deepcopy(schema["fields"]),
+        }
+        for field in specification["fields"]:
+            key = field["name"].lower()
+            if key in values:
+                field["value"] = values[key]
+        return specification
+
+    def ensure_custom_format(self, max_mib):
+        payload = {
+            "name": PROFILE_NAME,
+            "includeCustomFormatWhenRenaming": False,
+            "specifications": [
+                self.custom_format_specification(
+                    "ReleaseTitleSpecification", {"value": HEVC_PATTERN}
+                ),
+                self.custom_format_specification(
+                    "SizeSpecification",
+                    {"min": 0, "max": max_mib / 1024},
+                ),
+            ],
+        }
+        existing = next(
+            (
+                item
+                for item in self.request("GET", "customformat")
+                if item["name"] == PROFILE_NAME
+            ),
+            None,
+        )
+        if existing:
+            payload["id"] = existing["id"]
+            return self.request(
+                "PUT", f"customformat/{existing['id']}", payload
+            )
+        return self.request("POST", "customformat", payload)
+
+    @staticmethod
+    def configure_quality_items(items):
+        cutoff = None
+        for item in items:
+            nested = item.get("items") or []
+            if nested:
+                nested_cutoff = Servarr.configure_quality_items(nested)
+                item["allowed"] = any(child.get("allowed", False) for child in nested)
+                cutoff = nested_cutoff or cutoff
+                continue
+            quality = item.get("quality") or {}
+            name = quality.get("name", "")
+            item["allowed"] = "1080p" in name and "2160p" not in name
+            if item["allowed"] and cutoff is None:
+                cutoff = quality.get("id")
+        return cutoff
+
+    def ensure_quality_profile(self, custom_format_id):
+        profile = self.request("GET", "qualityprofile/schema")
+        profile["name"] = PROFILE_NAME
+        profile["upgradeAllowed"] = True
+        cutoff = self.configure_quality_items(profile["items"])
+        if cutoff is None:
+            raise RuntimeError(f"{self.name} has no 1080p quality")
+        profile["cutoff"] = cutoff
+        profile["minFormatScore"] = 100
+        profile["cutoffFormatScore"] = 100
+        profile["formatItems"] = [{"format": custom_format_id, "score": 100}]
+
+        existing = next(
+            (
+                item
+                for item in self.request("GET", "qualityprofile")
+                if item["name"] == PROFILE_NAME
+            ),
+            None,
+        )
+        if existing:
+            profile["id"] = existing["id"]
+            self.request("PUT", f"qualityprofile/{existing['id']}", profile)
+        else:
+            self.request("POST", "qualityprofile", profile)
+
+    def apply(self, root_folder, max_mib):
+        self.wait()
+        self.ensure_root_folder(root_folder)
+        self.ensure_hardlink_imports()
+        custom_format = self.ensure_custom_format(max_mib)
+        self.ensure_quality_profile(custom_format["id"])
+
+
+def main():
+    secrets = read_secrets("{{ media_library_runtime_secret_file }}")
+    required = ("SONARR_API_KEY", "RADARR_API_KEY")
+    missing = [name for name in required if not secrets.get(name)]
+    if missing:
+        raise RuntimeError("Missing runtime API key variables: " + ", ".join(missing))
+
+    Servarr(
+        "Sonarr", {{ media_library_sonarr_port }}, secrets["SONARR_API_KEY"]
+    ).apply("/data/tv", EPISODE_MAX_MIB)
+    Servarr(
+        "Radarr", {{ media_library_radarr_port }}, secrets["RADARR_API_KEY"]
+    ).apply("/data/movies", FILM_MAX_MIB)
+
+
+if __name__ == "__main__":
+    main()

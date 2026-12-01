@@ -33,7 +33,7 @@ I try to keep the split clear:
 - `proxy-01` for the shared LAN-only reverse proxy for local `.idios` names
 - `vaultwarden-01` for Vaultwarden on a Debian Docker VM
 - `backup-01` for central Restic backups of operator-managed service state
-- `media-01` for the Media Service foundation
+- `media-01` for media playback and automated library management
 
 ## Repo layout
 
@@ -75,7 +75,7 @@ Useful operator docs:
 - `docs/runbooks/proxy-01.md` for the reverse proxy host
 - `docs/runbooks/backup-01.md` for central backup operation and recovery
 - `docs/runbooks/proxmox-media-storage.md` for dedicated Proxmox `media` storage
-- `docs/runbooks/media-01.md` for the Media Service Guest foundation
+- `docs/runbooks/media-01.md` for Media Service operation and library imports
 - `docs/runbooks/manual-recovery.md` for canonical full-platform and B2 service recovery
 - `docs/runbooks/vaultwarden-migration.md` for Vaultwarden operation, automated backup, and recovery
 

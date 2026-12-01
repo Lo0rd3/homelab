@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -17,6 +18,7 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("role: baseline", playbook)
         self.assertIn("role: docker", playbook)
         self.assertIn("role: media_guest", playbook)
+        self.assertIn("role: media_library", playbook)
         self.assertIn("role: node_exporter", playbook)
 
     def test_media_role_creates_root_owned_directories_and_secret_contract(self):
@@ -43,13 +45,88 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("192.168.1.6:9100", monitoring)
         self.assertIn("192.168.1.6:9100", monitoring_runbook)
 
-    def test_runbook_documents_example_disk_size_and_no_service_start(self):
+    def test_runbook_documents_example_disk_size_and_secret_gate(self):
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
 
         self.assertIn("100 GiB", runbook)
         self.assertIn("example allocation", runbook)
-        self.assertIn("does not start", runbook)
+        self.assertIn("stops before", runbook)
         self.assertIn("0600", runbook)
+
+    def test_library_services_use_pinned_images_and_one_media_mount(self):
+        defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
+        compose = (
+            ROOT / "roles/media_library/templates/compose.yml.j2"
+        ).read_text()
+
+        self.assertRegex(
+            defaults,
+            r"media_library_sonarr_image: [^\s]+:[0-9][^\s]*",
+        )
+        self.assertRegex(
+            defaults,
+            r"media_library_radarr_image: [^\s]+:[0-9][^\s]*",
+        )
+        self.assertEqual(compose.count("{{ media_library_data_root }}:/data"), 2)
+        self.assertNotIn("/data/downloads/incomplete:/", compose)
+        self.assertIn("127.0.0.1:", compose)
+        tasks = (ROOT / "roles/media_library/tasks/main.yml").read_text()
+        self.assertIn("media_library_require_data_mount", tasks)
+        self.assertIn("ansible_facts['mounts']", tasks)
+
+    def test_media_layout_keeps_import_paths_on_one_filesystem(self):
+        defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
+
+        for path in (
+            "/srv/media/movies",
+            "/srv/media/tv",
+            "/srv/media/downloads/complete/movies",
+            "/srv/media/downloads/complete/tv",
+            "/srv/media/downloads/incomplete",
+        ):
+            self.assertIn(path, defaults)
+
+        jellyfin_paths = re.findall(
+            r"media_library_jellyfin_library_paths:.*?(?=\n\S|\Z)",
+            defaults,
+            re.S,
+        )
+        self.assertNotIn(
+            "/srv/media/downloads/incomplete",
+            " ".join(jellyfin_paths),
+        )
+
+    def test_bootstrap_contract_has_hevc_caps_and_no_integrations(self):
+        bootstrap = (
+            ROOT / "roles/media_library/templates/bootstrap.py.j2"
+        ).read_text()
+
+        self.assertIn("1080p HEVC", bootstrap)
+        self.assertIn("8192", bootstrap)
+        self.assertIn("3072", bootstrap)
+        self.assertIn('profile["minFormatScore"] = 100', bootstrap)
+        self.assertIn('settings["copyUsingHardlinks"] = True', bootstrap)
+        self.assertIn("2160p", bootstrap)
+        for forbidden in (
+            "downloadclient",
+            "indexer",
+            "provider",
+            "tracker",
+            "account",
+        ):
+            self.assertNotIn(forbidden, bootstrap.lower())
+
+    def test_runbook_documents_import_and_storage_validation(self):
+        runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
+
+        self.assertIn("/data/downloads/complete/movies", runbook)
+        self.assertIn("/data/downloads/complete/tv", runbook)
+        self.assertIn("/data/downloads/incomplete", runbook)
+        self.assertIn("hard-link", runbook)
+        self.assertIn("1080p HEVC", runbook)
+        self.assertIn("8 GiB", runbook)
+        self.assertIn("3 GiB", runbook)
+        self.assertIn("no indexers", runbook.lower())
 
 
 if __name__ == "__main__":
