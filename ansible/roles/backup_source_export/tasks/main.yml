@@ -54,6 +54,9 @@
       - backup_source_export_media_compose_path is match('^/[A-Za-z0-9._/-]+$')
       - backup_source_export_media_compose_path is not search('(^|/)\.\.(/|$)')
       - backup_source_export_media_compose_project_name is match('^[a-z0-9][a-z0-9_-]*$')
+      - backup_source_export_media_library_compose_path is match('^/[A-Za-z0-9._/-]+$')
+      - backup_source_export_media_library_compose_path is not search('(^|/)\.\.(/|$)')
+      - backup_source_export_media_library_compose_project_name is match('^[a-z0-9][a-z0-9_-]*$')
       - backup_source_export_media_health_urls is sequence
       - backup_source_export_media_health_urls is not string
 

@@ -51,8 +51,31 @@ class MediaBackupTest(unittest.TestCase):
         self.assertIn("source_path: /var/lib/media/seerr/config", sources)
         for service in ("sonarr", "radarr", "prowlarr", "bazarr", "sabnzbd", "qbittorrent"):
             self.assertIn(f"source_path: /srv/media-config/{service}", sources)
+        self.assertIn("source_path: /opt/compose/media-library/compose.yml", sources)
         self.assertNotIn("source_path: /srv/media\n", sources)
         self.assertNotIn("source_path: /etc/media/secrets.env", sources)
+
+    def test_media_backup_declares_configuration_and_database_for_every_app(self):
+        media_vars = (
+            ROOT / "inventories/homelab/host_vars/media-01.yml"
+        ).read_text()
+
+        for service in (
+            "sonarr", "radarr", "prowlarr", "bazarr", "sabnzbd", "qbittorrent"
+        ):
+            self.assertIn(f"source_path: /srv/media-config/{service}", media_vars)
+            self.assertRegex(
+                media_vars.split(f"source_path: /srv/media-config/{service}", 1)[1],
+                r"category: database",
+            )
+
+        self.assertIn("media-library/compose.yml", media_vars)
+        self.assertIn("backup_source_export_media_library_compose_path:", media_vars)
+
+    def test_media_runbook_uses_guest_for_vm_and_service_terms(self):
+        runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
+
+        self.assertNotRegex(runbook, r"\bcontainers?\b")
 
     def test_exporter_streams_declared_data_but_not_secrets_or_media(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -94,7 +117,9 @@ class MediaBackupTest(unittest.TestCase):
                     compose / "compose.yml"
                 ),
                 "backup_source_export_media_compose_project_name": "media",
-                "backup_source_export_media_library_compose_path": str(compose / "library.yml"),
+                "backup_source_export_media_library_compose_path": str(
+                    compose / "library-compose.yml"
+                ),
                 "backup_source_export_media_library_compose_project_name": "media-library",
                 "backup_source_export_media_health_urls": [
                     "http://192.0.2.1:8096/health",
@@ -200,8 +225,6 @@ class MediaBackupTest(unittest.TestCase):
                 self.assertFalse(any("movie.mkv" in member for member in members))
             commands = command_log.read_text()
             self.assertIn("docker compose", commands)
-            self.assertIn(" stop", commands)
-            self.assertIn(" up -d", commands)
             self.assertEqual(commands.count(" stop"), 2)
             self.assertEqual(commands.count(" up -d"), 2)
             self.assertEqual(commands.count("curl "), 2)

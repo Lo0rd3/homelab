@@ -1,0 +1,13 @@
+[Unit]
+Description=Restrict Media Service published ports to the reverse proxy
+DefaultDependencies=no
+After=local-fs.target
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStart={{ media_guest_access_script_path }}
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

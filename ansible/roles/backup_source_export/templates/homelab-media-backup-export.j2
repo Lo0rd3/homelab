@@ -26,13 +26,13 @@ fi
 work_dir=$(mktemp -d "$export_root/.media-export.XXXXXX")
 cleanup() {
   status=$?
-  if [ "$service_stop_attempted" = true ]; then
-    if ! docker compose -f "$compose_path" -p "$compose_project" up -d; then
+  if [ "$library_stop_attempted" = true ]; then
+    if ! docker compose -f "$library_compose_path" -p "$library_compose_project" up -d; then
       status=1
     fi
   fi
-  if [ "$library_stop_attempted" = true ]; then
-    if ! docker compose -f "$library_compose_path" -p "$library_compose_project" up -d; then
+  if [ "$service_stop_attempted" = true ]; then
+    if ! docker compose -f "$compose_path" -p "$compose_project" up -d; then
       status=1
     fi
   fi

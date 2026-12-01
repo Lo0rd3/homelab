@@ -14,11 +14,17 @@ backup_source_export_media_excluded_paths:
   - /srv/media
   - /var/lib/media/jellyfin/cache
 
-# The exporter stops the Compose project before collecting these fixed paths.
-# Later roles can append exact file, directory, or SQLite paths.
+# The exporter stops both Compose projects before collecting these fixed paths.
+backup_source_export_media_library_compose_path: /opt/compose/media-library/compose.yml
 backup_source_export_media_sources:
   - source_path: /opt/compose/media/compose.yml
     relative_path: configuration/compose.yml
+    category: configuration
+    mode: file
+    required: true
+    exclude_paths: []
+  - source_path: /opt/compose/media-library/compose.yml
+    relative_path: configuration/media-library-compose.yml
     category: configuration
     mode: file
     required: true
@@ -43,37 +49,37 @@ backup_source_export_media_sources:
     exclude_paths: []
   - source_path: /srv/media-config/sonarr
     relative_path: sonarr/config
-    category: configuration
+    category: database
     mode: directory
     required: true
     exclude_paths: []
   - source_path: /srv/media-config/radarr
     relative_path: radarr/config
-    category: configuration
+    category: database
     mode: directory
     required: true
     exclude_paths: []
   - source_path: /srv/media-config/prowlarr
     relative_path: prowlarr/config
-    category: configuration
+    category: database
     mode: directory
     required: true
     exclude_paths: []
   - source_path: /srv/media-config/bazarr
     relative_path: bazarr/config
-    category: configuration
+    category: database
     mode: directory
     required: true
     exclude_paths: []
   - source_path: /srv/media-config/sabnzbd
     relative_path: sabnzbd/config
-    category: configuration
+    category: database
     mode: directory
     required: true
     exclude_paths: []
   - source_path: /srv/media-config/qbittorrent
     relative_path: qbittorrent/config
-    category: configuration
+    category: database
     mode: directory
     required: true
     exclude_paths: []
