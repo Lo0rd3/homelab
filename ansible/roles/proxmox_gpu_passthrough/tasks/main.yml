@@ -300,7 +300,7 @@
       - (proxmox_gpu_mapping.stdout | from_json)['type'] == 'pci'
       - >-
         (
-          ((proxmox_gpu_mapping.stdout | from_json)['map'] | from_json)
+          (proxmox_gpu_mapping.stdout | from_json)['map']
           ==
           [
             [
