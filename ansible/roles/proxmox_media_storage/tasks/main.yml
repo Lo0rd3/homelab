@@ -157,6 +157,20 @@
         ) != 1
       }}
 
+- name: Validate media storage utilities before destructive operations
+  ansible.builtin.command:
+    argv:
+      - /bin/sh
+      - -c
+      - |
+        for utility in wipefs parted partprobe mkfs.ext4 blkid pvesm; do
+          if ! command -v "$utility" >/dev/null 2>&1; then
+            echo "Required media storage utility is not installed: $utility" >&2
+            exit 127
+          fi
+        done
+  changed_when: false
+
 - name: Erase approved media device signatures
   ansible.builtin.command:
     argv:

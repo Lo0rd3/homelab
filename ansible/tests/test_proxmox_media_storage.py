@@ -37,6 +37,17 @@ class ProxmoxMediaStorageTest(unittest.TestCase):
             tasks.index("name: Erase approved media device signatures"),
         )
 
+    def test_role_checks_disk_utilities_before_erasing_signatures(self):
+        tasks = (ROOT / "roles/proxmox_media_storage/tasks/main.yml").read_text()
+        preflight = tasks.index(
+            "name: Validate media storage utilities before destructive operations"
+        )
+        erase = tasks.index("name: Erase approved media device signatures")
+
+        self.assertLess(preflight, erase)
+        for utility in ("wipefs", "parted", "partprobe", "mkfs.ext4", "blkid", "pvesm"):
+            self.assertIn(utility, tasks[preflight:erase])
+
     def test_role_creates_a_persistent_ext4_mount_and_proxmox_storage(self):
         tasks = (ROOT / "roles/proxmox_media_storage/tasks/main.yml").read_text()
         defaults = (ROOT / "roles/proxmox_media_storage/defaults/main.yml").read_text()
