@@ -78,6 +78,18 @@ class ProxmoxGpuPassthroughTest(unittest.TestCase):
         self.assertIn("update-grub", role)
         self.assertIn("/cluster/mapping/pci", role)
 
+    def test_role_verifies_proxmox_string_encoded_mapping_records(self):
+        tasks = (ROOT / "roles/proxmox_gpu_passthrough/tasks/main.yml").read_text()
+        verification = tasks.split(
+            "name: Verify named PCI resource mapping", 1
+        )[1]
+
+        self.assertIn("['map'] | from_json", verification)
+        self.assertIn("'node=' ~ inventory_hostname", verification)
+        self.assertIn("'path=' ~ proxmox_gpu_pci_address", verification)
+        self.assertIn("'subsystem-id=' ~ proxmox_gpu_subsystem_id", verification)
+        self.assertNotIn("selectattr('node'", verification)
+
     def test_runbook_covers_preflight_reboot_verification_and_rollback(self):
         runbook = (
             REPO_ROOT / "docs/runbooks/proxmox-gpu-passthrough.md"

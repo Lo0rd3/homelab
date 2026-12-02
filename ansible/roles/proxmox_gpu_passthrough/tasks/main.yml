@@ -297,15 +297,19 @@
       Existing mapping {{ proxmox_gpu_mapping_name }} does not contain the
       confirmed node and PCI address. Remove or correct it manually.
     that:
+      - (proxmox_gpu_mapping.stdout | from_json)['type'] == 'pci'
       - >-
         (
-          (proxmox_gpu_mapping.stdout | from_json)['map'] |
-          selectattr('node', 'equalto', inventory_hostname) |
-          selectattr('path', 'equalto', proxmox_gpu_pci_address) |
-          selectattr('id', 'equalto', proxmox_gpu_device_id) |
-          selectattr('iommugroup', 'equalto', proxmox_gpu_iommu_group | int) |
-          selectattr('subsystem-id', 'equalto', proxmox_gpu_subsystem_id) |
-          list |
-          length
-        ) == 1
+          ((proxmox_gpu_mapping.stdout | from_json)['map'] | from_json)
+          ==
+          [
+            [
+              'node=' ~ inventory_hostname,
+              'path=' ~ proxmox_gpu_pci_address,
+              'id=' ~ proxmox_gpu_device_id,
+              'iommugroup=' ~ proxmox_gpu_iommu_group,
+              'subsystem-id=' ~ proxmox_gpu_subsystem_id
+            ] | join(',')
+          ]
+        )
   when: proxmox_gpu_create_mapping | bool
