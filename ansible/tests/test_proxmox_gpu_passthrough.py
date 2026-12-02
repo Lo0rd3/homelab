@@ -84,7 +84,8 @@ class ProxmoxGpuPassthroughTest(unittest.TestCase):
             "name: Verify named PCI resource mapping", 1
         )[1]
 
-        self.assertIn("['map'] | from_json", verification)
+        self.assertIn("proxmox_gpu_mapping.stdout | from_json)['map']", verification)
+        self.assertNotIn(")['map'] | from_json", verification)
         self.assertIn("'node=' ~ inventory_hostname", verification)
         self.assertIn("'path=' ~ proxmox_gpu_pci_address", verification)
         self.assertIn("'subsystem-id=' ~ proxmox_gpu_subsystem_id", verification)
