@@ -54,6 +54,18 @@ class ProxmoxMediaStorageTest(unittest.TestCase):
         self.assertEqual(tasks.count("      - --match-tag"), 3)
         self.assertNotIn("      - --tag\n", tasks)
 
+    def test_role_verifies_storage_with_supported_proxmox_commands(self):
+        tasks = (ROOT / "roles/proxmox_media_storage/tasks/main.yml").read_text()
+        runbook = (ROOT.parent / "docs/runbooks/proxmox-media-storage.md").read_text()
+        verification = tasks.split(
+            "name: Read Proxmox media storage configuration", 1
+        )[1]
+
+        self.assertIn("      - status", verification)
+        self.assertIn("/etc/pve/storage.cfg", verification)
+        self.assertNotIn("      - config\n", verification)
+        self.assertNotIn("pvesm config media", runbook)
+
     def test_role_creates_a_persistent_ext4_mount_and_proxmox_storage(self):
         tasks = (ROOT / "roles/proxmox_media_storage/tasks/main.yml").read_text()
         defaults = (ROOT / "roles/proxmox_media_storage/defaults/main.yml").read_text()

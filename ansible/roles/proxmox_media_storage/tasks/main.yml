@@ -272,11 +272,22 @@
 - name: Read Proxmox media storage configuration
   ansible.builtin.command:
     argv:
-      - pvesm
-      - config
-      - "{{ proxmox_media_storage_name }}"
+      - grep
+      - -A4
+      - "^dir: {{ proxmox_media_storage_name }}$"
+      - /etc/pve/storage.cfg
   changed_when: false
   register: proxmox_media_storage_config
+
+- name: Read Proxmox media storage status
+  ansible.builtin.command:
+    argv:
+      - pvesm
+      - status
+      - --storage
+      - "{{ proxmox_media_storage_name }}"
+  changed_when: false
+  register: proxmox_media_storage_verified_status
 
 - name: Assert Proxmox media storage uses the dedicated mount
   ansible.builtin.assert:
@@ -285,5 +296,7 @@
       Existing Proxmox storage {{ proxmox_media_storage_name }} does not use
       the required dedicated media storage configuration.
     that:
+      - proxmox_media_storage_verified_status.rc == 0
+      - "'active' in proxmox_media_storage_verified_status.stdout"
       - "'path ' ~ proxmox_media_storage_mount_path in proxmox_media_storage_config.stdout"
       - "'content ' ~ proxmox_media_storage_content in proxmox_media_storage_config.stdout"

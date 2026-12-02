@@ -52,10 +52,10 @@ At the Proxmox console, run:
 findmnt /mnt/pve/media
 lsblk --fs /dev/disk/by-id/usb-SanDisk_REPLACE_WITH_APPROVED_IDENTIFIER
 pvesm status --storage media
-pvesm config media
+grep -A4 '^dir: media$' /etc/pve/storage.cfg
 ```
 
 `findmnt` must show an ext4 filesystem at `/mnt/pve/media`. `pvesm status`
-must list `media` as active. `pvesm config media` must show the same path and
-allow `images` content. The Media Service can use this storage after its
+must list `media` as active. The storage configuration must show the same path
+and allow `images` content. The Media Service can use this storage after its
 Terraform configuration exists.
