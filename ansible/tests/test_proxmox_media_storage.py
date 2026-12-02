@@ -48,6 +48,12 @@ class ProxmoxMediaStorageTest(unittest.TestCase):
         for utility in ("wipefs", "parted", "partprobe", "mkfs.ext4", "blkid", "pvesm"):
             self.assertIn(utility, tasks[preflight:erase])
 
+    def test_role_uses_supported_blkid_match_tag_option(self):
+        tasks = (ROOT / "roles/proxmox_media_storage/tasks/main.yml").read_text()
+
+        self.assertEqual(tasks.count("      - --match-tag"), 3)
+        self.assertNotIn("      - --tag\n", tasks)
+
     def test_role_creates_a_persistent_ext4_mount_and_proxmox_storage(self):
         tasks = (ROOT / "roles/proxmox_media_storage/tasks/main.yml").read_text()
         defaults = (ROOT / "roles/proxmox_media_storage/defaults/main.yml").read_text()
