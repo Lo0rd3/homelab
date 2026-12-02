@@ -107,7 +107,7 @@
       - blkid
       - --output
       - value
-      - --tag
+      - --match-tag
       - TYPE
       - "{{ proxmox_media_storage_partition }}"
   changed_when: false
@@ -121,7 +121,7 @@
       - blkid
       - --output
       - value
-      - --tag
+      - --match-tag
       - LABEL
       - "{{ proxmox_media_storage_partition }}"
   changed_when: false
@@ -225,7 +225,7 @@
       - blkid
       - --output
       - value
-      - --tag
+      - --match-tag
       - UUID
       - "{{ proxmox_media_storage_partition }}"
   changed_when: false
