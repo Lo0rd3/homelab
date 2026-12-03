@@ -17,7 +17,7 @@ class MediaServicesTest(unittest.TestCase):
 
         for service in ("prowlarr", "bazarr", "sabnzbd", "qbittorrent"):
             self.assertIn(f"media_library_{service}_image:", defaults)
-            self.assertRegex(defaults, rf"media_library_{service}_image: [^\s]+:[0-9][^\s]*")
+            self.assertRegex(defaults, rf"media_library_{service}_image: [^\s]+:v?[0-9][^\s]*")
             self.assertIn(f"  {service}:", compose)
         for forbidden in ("provider", "indexer", "tracker", "account", "credential"):
             self.assertNotIn(forbidden, compose.lower())
@@ -96,7 +96,7 @@ class MediaServicesTest(unittest.TestCase):
             ROOT / "roles/media_guest/templates/compose.yml.j2"
         ).read_text()
 
-        self.assertIn("jellyfin/jellyfin:12.0.0", defaults)
+        self.assertIn("jellyfin/jellyfin:12.4", defaults)
         self.assertIn("ghcr.io/seerr-team/seerr:v3.3.0", defaults)
         self.assertIn("media_guest_listen_address: 192.168.1.6", defaults)
         self.assertIn("media_guest_jellyfin_port: 8096", defaults)
