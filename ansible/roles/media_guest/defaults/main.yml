@@ -50,3 +50,4 @@ media_guest_timezone: Europe/Lisbon
 media_guest_deploy: true
 media_guest_require_data_mount: true
 media_guest_render_device: /dev/dri/renderD128
+media_guest_kernel_package: linux-image-amd64

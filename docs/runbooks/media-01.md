@@ -57,7 +57,9 @@ Operator-managed data.
 
 Seerr runs as UID 1000, so Ansible owns `/var/lib/media/seerr/config` as UID and
 GID 1000. The playbook does not partition, format, or mount the separate media
-disk. Confirm the disk identity before formatting it or adding media.
+disk. Confirm the disk identity before formatting it or adding media. It installs
+the Debian kernel package and reboots the Guest when needed to provide the Intel
+DRM driver for the passed-through GPU.
 
 ## Apply order
 

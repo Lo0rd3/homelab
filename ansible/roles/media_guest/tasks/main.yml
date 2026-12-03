@@ -24,10 +24,70 @@
       - media_guest_deploy is boolean
       - media_guest_require_data_mount is boolean
       - media_guest_render_device is match('^/dev/dri/renderD[0-9]+$')
+      - media_guest_kernel_package is match('^[a-z0-9][a-z0-9+.-]*$')
       - media_service_docker_subnet == '172.19.0.0/16'
       - media_service_seerr_ip == '172.19.0.2'
       - media_service_seerr_api_ports == [7878, 8989]
   loop: "{{ media_guest_directories }}"
+
+- name: Install Debian kernel with Intel DRM support
+  ansible.builtin.apt:
+    name: "{{ media_guest_kernel_package }}"
+    state: present
+  register: media_guest_kernel_install
+  when: media_guest_deploy
+
+- name: Select the saved GRUB entry for the generic Debian kernel
+  ansible.builtin.lineinfile:
+    path: /etc/default/grub
+    regexp: '^GRUB_DEFAULT='
+    line: GRUB_DEFAULT=saved
+  register: media_guest_grub_default
+  when: media_guest_deploy
+
+- name: Disable automatic GRUB entry changes after selection
+  ansible.builtin.lineinfile:
+    path: /etc/default/grub
+    regexp: '^GRUB_SAVEDEFAULT='
+    line: GRUB_SAVEDEFAULT=false
+  register: media_guest_grub_save_default
+  when: media_guest_deploy
+
+- name: Update GRUB after changing its default selection
+  ansible.builtin.command: update-grub
+  when:
+    - media_guest_deploy
+    - media_guest_grub_default.changed or media_guest_grub_save_default.changed
+
+- name: Select the latest installed generic Debian kernel in GRUB
+  ansible.builtin.shell: |
+    set -eu
+    entry=$(grep -E "^[[:space:]]*menuentry 'Debian GNU/Linux, with Linux .*amd64'" /boot/grub/grub.cfg |
+      grep -v cloud |
+      head -n 1 || true)
+    title=$(printf '%s\n' "$entry" | sed -n "s/^[[:space:]]*menuentry '\\([^']*\\)'.*/\\1/p")
+    test -n "$title"
+    target="Advanced options for Debian GNU/Linux>${title}"
+    current=$(grub-editenv list | sed -n 's/^saved_entry=//p')
+    if [ "$current" = "$target" ]; then
+      echo unchanged
+    else
+      grub-set-default "$target"
+      echo changed
+    fi
+  args:
+    executable: /bin/bash
+  register: media_guest_saved_kernel
+  changed_when: media_guest_saved_kernel.stdout == 'changed'
+  when: media_guest_deploy
+
+- name: Reboot to load Debian kernel with Intel DRM support
+  ansible.builtin.reboot:
+    msg: Rebooting to load the Debian kernel with Intel DRM support
+    reboot_timeout: 600
+  when:
+    - media_guest_deploy
+    - media_guest_kernel_install.changed or ansible_facts['kernel'] is search('cloud')
 
 - name: Validate Media Service published ports
   ansible.builtin.assert:

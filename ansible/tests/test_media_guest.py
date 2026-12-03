@@ -57,6 +57,19 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("group_add:", compose)
         self.assertIn("getent_group['render'][1]", compose)
 
+    def test_media_role_boots_a_kernel_with_intel_drm_support(self):
+        defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
+        tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
+        runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
+
+        self.assertIn("media_guest_kernel_package: linux-image-amd64", defaults)
+        self.assertIn("GRUB_DEFAULT=saved", tasks)
+        self.assertIn("GRUB_SAVEDEFAULT=false", tasks)
+        self.assertIn("grub-set-default", tasks)
+        self.assertIn("ansible.builtin.reboot", tasks)
+        self.assertIn("ansible_facts['kernel'] is search('cloud')", tasks)
+        self.assertIn("Debian kernel package", runbook)
+
     def test_library_services_use_pinned_images_and_one_media_mount(self):
         defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
         compose = (
