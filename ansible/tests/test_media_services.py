@@ -15,7 +15,7 @@ class MediaServicesTest(unittest.TestCase):
             ROOT / "roles/media_library/templates/compose.yml.j2"
         ).read_text()
 
-        for service in ("prowlarr", "bazarr", "sabnzbd", "qbittorrent"):
+        for service in ("prowlarr", "bazarr", "sabnzbd", "qbittorrent", "byparr"):
             self.assertIn(f"media_library_{service}_image:", defaults)
             self.assertRegex(defaults, rf"media_library_{service}_image: [^\s]+:v?[0-9][^\s]*")
             self.assertIn(f"  {service}:", compose)
@@ -24,6 +24,41 @@ class MediaServicesTest(unittest.TestCase):
         self.assertIn("media_library_listen_address }}:", compose)
         self.assertNotIn("0.0.0.0:", compose)
         self.assertNotIn("latest", defaults)
+
+    def test_byparr_is_pinned_and_reachable_only_from_prowlarr(self):
+        defaults = (
+            ROOT / "roles/media_library/defaults/main.yml"
+        ).read_text()
+        compose = (
+            ROOT / "roles/media_library/templates/compose.yml.j2"
+        ).read_text()
+
+        self.assertIn(
+            "media_library_byparr_image: ghcr.io/thephaseless/byparr:3.1.1",
+            defaults,
+        )
+
+        prowlarr = compose.split("  prowlarr:", 1)[1].split("  byparr:", 1)[0]
+        self.assertIn("      - default", prowlarr)
+        self.assertIn("      - byparr", prowlarr)
+
+        byparr = compose.split("  byparr:", 1)[1].split("  bazarr:", 1)[0]
+        self.assertIn("image: {{ media_library_byparr_image }}", byparr)
+        self.assertNotIn("ports:", byparr)
+        self.assertIn("      - byparr", byparr)
+        self.assertIn("cap_drop:", byparr)
+        self.assertIn("no-new-privileges:true", byparr)
+        self.assertIn('shm_size: "1gb"', byparr)
+        self.assertIn("mem_limit: 2g", byparr)
+        self.assertIn('cpus: "1.0"', byparr)
+        self.assertIn("      interval: 15s", byparr)
+        self.assertIn("      start_period: 4m", byparr)
+        tasks = (
+            ROOT / "roles/media_library/tasks/main.yml"
+        ).read_text()
+        self.assertIn("    wait_timeout: 360", tasks)
+        self.assertNotIn("8191:", compose)
+        self.assertIn("networks:\n  default:\n  byparr:", compose)
 
     def test_private_admin_routes_require_basic_auth_and_app_login(self):
         adguard = (

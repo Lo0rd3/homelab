@@ -176,7 +176,7 @@
     recreate: auto
     remove_orphans: false
     wait: true
-    wait_timeout: 120
+    wait_timeout: 360
   when: media_library_deploy
 
 - name: Apply Media Service library policy

@@ -41,6 +41,37 @@ services:
       - "{{ media_library_listen_address }}:{{ media_library_prowlarr_port }}:9696"
     volumes:
       - {{ media_library_config_root }}/prowlarr:/config
+    networks:
+      - default
+      - byparr
+
+  byparr:
+    image: {{ media_library_byparr_image }}
+    restart: unless-stopped
+    environment:
+      TZ: {{ media_library_timezone }}
+      BROWSER_TIMEZONE: {{ media_library_timezone }}
+      BROWSER_LOCALE: en-US
+      PORT: "8191"
+      LOG_LEVEL: info
+    shm_size: "1gb"
+    tmpfs:
+      - /tmp:exec,mode=1777,size=1G
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 2048
+    mem_limit: 2g
+    cpus: "1.0"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8191/health"]
+      interval: 15s
+      timeout: 10s
+      start_period: 4m
+      retries: 3
+    networks:
+      - byparr
 
   bazarr:
     image: {{ media_library_bazarr_image }}
@@ -81,3 +112,7 @@ services:
     volumes:
       - {{ media_library_config_root }}/qbittorrent:/config
       - {{ media_library_data_root }}/downloads:/data/downloads
+
+networks:
+  default:
+  byparr:
