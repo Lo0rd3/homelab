@@ -29,7 +29,7 @@ def read_secrets(path):
 class Servarr:
     def __init__(self, name, port, api_key):
         self.name = name
-        self.base_url = f"http://127.0.0.1:{port}/api/v3"
+        self.base_url = "http://{{ media_library_listen_address }}:{}/api/v3".format(port)
         self.api_key = api_key
 
     def request(self, method, path, body=None):

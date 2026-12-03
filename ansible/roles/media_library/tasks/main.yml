@@ -123,6 +123,14 @@
     group: root
     force: true
 
+- name: Create Media Service library bootstrap directory
+  ansible.builtin.file:
+    path: "{{ media_library_bootstrap_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
 - name: Install Media Service library bootstrap
   ansible.builtin.template:
     src: bootstrap.py.j2
