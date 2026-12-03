@@ -7,8 +7,13 @@ iptables -F MEDIA-PROXY
 iptables -C DOCKER-USER -j MEDIA-PROXY 2>/dev/null \
   || iptables -I DOCKER-USER 1 -j MEDIA-PROXY
 
+iptables -A MEDIA-PROXY -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+
 {% for port in media_guest_published_ports %}
 iptables -A MEDIA-PROXY -p tcp -s {{ media_guest_proxy_address }} -m conntrack --ctorigdstport {{ port }} -j RETURN
+{% if port | int in media_service_seerr_api_ports %}
+iptables -A MEDIA-PROXY -p tcp -s {{ media_service_seerr_ip }} -m conntrack --ctorigdstport {{ port }} -j RETURN
+{% endif %}
 iptables -A MEDIA-PROXY -p tcp -m conntrack --ctorigdstport {{ port }} -j DROP
 {% endfor %}
 iptables -A MEDIA-PROXY -j RETURN

@@ -19,7 +19,10 @@ class MediaServicesTest(unittest.TestCase):
 
         for service in ("prowlarr", "bazarr", "sabnzbd", "qbittorrent", "byparr"):
             self.assertIn(f"media_library_{service}_image:", defaults)
-            self.assertRegex(defaults, rf"media_library_{service}_image: [^\s]+:v?[0-9][^\s]*")
+            self.assertRegex(
+                defaults,
+                rf"media_library_{service}_image: [^\s]+:v?[0-9][^\s]*",
+            )
             self.assertIn(f"  {service}:", compose)
         for forbidden in ("provider", "indexer", "tracker", "account", "credential"):
             self.assertNotIn(forbidden, compose.lower())
@@ -97,7 +100,7 @@ class MediaServicesTest(unittest.TestCase):
             self.assertIn("100.64.0.0/10", route)
             self.assertNotIn("auth_basic", route)
         firewall = (
-            ROOT / "roles/media_library/files/restrict-admin-ports.sh"
+            ROOT / "roles/media_library/templates/restrict-admin-ports.sh.j2"
         ).read_text()
         self.assertIn("DOCKER-USER", firewall)
         self.assertIn("192.168.1.3/32", firewall)
@@ -127,9 +130,13 @@ class MediaServicesTest(unittest.TestCase):
 
     def test_admin_firewall_allows_only_proxy_to_published_ports(self):
         firewall = (
-            ROOT / "roles/media_library/files/restrict-admin-ports.sh"
+            ROOT / "roles/media_library/templates/restrict-admin-ports.sh.j2"
         ).read_text()
         self.assertNotIn("172.16.0.0/12", firewall)
+        self.assertLess(
+            firewall.index("--ctstate ESTABLISHED,RELATED -j RETURN"),
+            firewall.index("for port in"),
+        )
         self.assertRegex(
             firewall,
             r"iptables -A MEDIA-ADMIN-INGRESS -p tcp -s 192\.168\.1\.3/32 \\\n"
@@ -144,6 +151,12 @@ class MediaServicesTest(unittest.TestCase):
             ROOT / "roles/media_guest/templates/media-proxy-firewall.sh.j2"
         ).read_text()
         self.assertNotIn("172.16.0.0/12", proxy_firewall)
+        self.assertIn("-s {{ media_service_seerr_ip }}", proxy_firewall)
+        self.assertRegex(
+            firewall,
+            r"-s \"\{\{ media_service_seerr_ip \}\}\" \\\n"
+            r"\s+-m conntrack --ctorigdstport \"\$port\" -j RETURN",
+        )
 
     def test_media_role_deploys_pinned_private_jellyfin_and_seerr_services(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()

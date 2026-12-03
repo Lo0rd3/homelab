@@ -5,6 +5,13 @@ node_exporter_extra_flags:
   - --collector.textfile.directory=/var/lib/node_exporter/textfile_collector
 cadvisor_listen_address: 192.168.1.6
 
+# Give Seerr a stable source address for narrowly scoped access to the Arr APIs.
+media_service_docker_subnet: 172.19.0.0/16
+media_service_seerr_ip: 172.19.0.2
+media_service_seerr_api_ports:
+  - 7878
+  - 8989
+
 # The central source key is supplied only through untracked external variables.
 backup_source_export_central_source_address: 192.168.1.4
 backup_source_export_target_name: media-01

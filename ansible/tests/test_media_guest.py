@@ -102,15 +102,34 @@ class MediaGuestTest(unittest.TestCase):
         firewall = (
             ROOT / "roles/media_guest/templates/media-proxy-firewall.sh.j2"
         ).read_text()
+        media_host_vars = (
+            ROOT / "inventories/homelab/host_vars/media-01.yml"
+        ).read_text()
         unit = (
             ROOT / "roles/media_guest/templates/media-proxy-firewall.service.j2"
         ).read_text()
 
         for port in ("8096", "5055", "8989", "7878", "9696", "6767", "8085", "8086"):
             self.assertIn(f"- {port}", defaults)
+        self.assertIn(
+            "--ctstate ESTABLISHED,RELATED -j RETURN",
+            firewall,
+        )
         self.assertIn("-s {{ media_guest_proxy_address }}", firewall)
+        self.assertIn("-s {{ media_service_seerr_ip }}", firewall)
+        self.assertIn("port | int in media_service_seerr_api_ports", firewall)
         self.assertIn("--ctorigdstport {{ port }} -j DROP", firewall)
         self.assertIn("Before=docker.service", unit)
+        self.assertIn("media_service_docker_subnet: 172.19.0.0/16", media_host_vars)
+        self.assertIn("media_service_seerr_ip: 172.19.0.2", media_host_vars)
+
+    def test_seerr_has_a_stable_address_on_its_private_compose_network(self):
+        compose = (
+            ROOT / "roles/media_guest/templates/compose.yml.j2"
+        ).read_text()
+
+        self.assertIn('ipv4_address: "{{ media_service_seerr_ip }}"', compose)
+        self.assertIn('subnet: "{{ media_service_docker_subnet }}"', compose)
 
     def test_media_layout_keeps_import_paths_on_one_filesystem(self):
         defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()

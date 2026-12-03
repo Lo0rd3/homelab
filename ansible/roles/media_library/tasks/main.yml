@@ -25,6 +25,9 @@
       - media_library_sabnzbd_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_library_qbittorrent_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_library_byparr_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
+      - media_service_docker_subnet == '172.19.0.0/16'
+      - media_service_seerr_ip == '172.19.0.2'
+      - media_service_seerr_api_ports == [7878, 8989]
       - item is match('^/')
       - item == media_library_data_root or item is match('^' + media_library_data_root + '/')
         or item == media_library_config_root or item is match('^' + media_library_config_root + '/')
@@ -43,8 +46,8 @@
         in (ansible_facts['mounts'] | map(attribute='mount') | list)
 
 - name: Install Media Service administrative port restriction
-  ansible.builtin.copy:
-    src: restrict-admin-ports.sh
+  ansible.builtin.template:
+    src: restrict-admin-ports.sh.j2
     dest: /usr/local/sbin/restrict-media-admin-ports
     owner: root
     group: root
