@@ -24,13 +24,20 @@ terraform validate
 
 cd ../../../ansible
 ansible-inventory --graph
-ansible-playbook playbooks/site.yml --syntax-check
+for playbook in playbooks/*.yml; do
+  ansible-playbook "$playbook" --syntax-check
+done
+python -m unittest discover -s tests -v
 ```
 
 For a service change, syntax-check its specific playbook. Use
 `sh ./run-playbook.sh playbooks/proxy.yml --syntax-check` for the proxy.
 Pinned Ansible collections must already exist in `.ansible/collections`.
 Do not fetch unpinned collections from Galaxy during validation.
+Pull request CI also runs Trivy scans for Terraform configuration and tracked
+dependency files. CI installs pinned collections from `requirements.yml`.
+Keep the Ansible controller version pinned in CI and documented here when it
+is set.
 
 Treat Terraform plans, Ansible runs without `--syntax-check`, SSH, `curl`,
 `ansible -m ping`, B2, and DuckDNS as live operations. Ask before running them.
@@ -40,6 +47,13 @@ or service data.
 Keep credentials, private keys, TLS material, `.env`, real `terraform.tfvars`,
 Terraform state, plans, generated runtime files, and restored backup data out of
 Git. Use external variables or host-side secret files.
+An ignored filename is not a security control. Never add plaintext credentials
+to tracked files. If a credential reaches Git or is otherwise exposed, treat it
+as compromised, rotate it, and review repository history and copies. Ask before
+rewriting Git history or making remote changes.
+
+Track Terraform's `.terraform.lock.hcl` provider selections and checksums. CI
+must use the lock file when it is present.
 
 ## Repository map
 
@@ -78,6 +92,10 @@ service restore. `site.yml` is not a complete rebuild entrypoint.
   the LAN without an approved reverse-proxy path.
 - A syntax check does not prove live service health, credentials, SSH trust,
   backup snapshots, or restore validity.
+- Keep monitoring and administrative ports bound to localhost or an explicitly
+  approved private interface.
+- Keep the backup runbooks current with Restic integrity-check and restore-test
+  procedures. A successful backup run alone does not prove recoverability.
 
 ## Change checklist
 

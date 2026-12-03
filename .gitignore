@@ -30,6 +30,8 @@ override.tf.json
 *.retry
 homelab-backup-secrets.yml
 ansible/.ansible/
+__pycache__/
+*.py[cod]
 
 # runtime secrets, TLS material, and restored backup state
 *.crt
