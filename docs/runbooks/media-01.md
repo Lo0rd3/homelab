@@ -1,7 +1,8 @@
 # Media Service
 
 `media-01` is a Debian 12 VM with Docker at `192.168.1.6`. It runs Jellyfin,
-Seerr, Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and qBittorrent. Nginx
+Seerr, Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and qBittorrent. Byparr
+solves Cloudflare challenges for Prowlarr and publishes no host port. Nginx
 provides the private HTTPS routes:
 
 - `https://jellyfin.idios` for playback
@@ -23,11 +24,13 @@ The Guest receives the approved Intel GPU through the
 
 The Docker services bind to the Guest's private address, `192.168.1.6`. AdGuard
 resolves the `.idios` names to the private proxy address, `192.168.1.3`. The
-proxy has no public address in Tracked configuration. The six administration
-routes require both Nginx basic authentication and each application's login.
-The Guest firewall drops direct requests to published service ports unless they
-come from the proxy. Its systemd unit installs these rules before Docker starts.
-Docker network traffic remains allowed for required service communication.
+proxy has no public address in tracked configuration. The six administration
+routes accept LAN and Tailscale clients and use each application's own login.
+The Guest firewall allows the proxy to reach published service ports. Seerr has
+a fixed internal address and can reach only the Radarr and Sonarr API ports.
+Other direct requests to published service ports are dropped. Its systemd unit
+installs these rules before Docker starts. Byparr has no published port and
+shares a dedicated Docker network only with Prowlarr.
 
 Do not create public DNS records, router port forwards, or public proxy routes
 for these names. Tailscale clients reach the same private proxy through the
@@ -45,7 +48,6 @@ Ansible creates these paths:
   qBittorrent configuration
 - `/srv/media` for the media filesystem
 - `/etc/media/secrets.env` for the Jellyfin, Sonarr, and Radarr API keys
-- `/etc/nginx/secrets/media-admin.htpasswd` on `proxy-01` for Nginx basic auth
 - `/var/lib/node_exporter/textfile_collector` for Media Service metrics
 
 Provision `/etc/media/secrets.env` on the guest outside Git. Set `root:root`
@@ -54,6 +56,9 @@ populate the file. The Sonarr and Radarr keys enter only their applicable
 services. Jellyfin and Seerr do not receive these keys. The retention service
 reads the Jellyfin, Sonarr, and Radarr keys from this file. Application data is
 Operator-managed data.
+
+Byparr is stateless. It has no configuration directory, no tracked secret, and
+no backup source.
 
 Seerr runs as UID 1000, so Ansible owns `/var/lib/media/seerr/config` as UID and
 GID 1000. The playbook does not partition, format, or mount the separate media
@@ -107,7 +112,7 @@ DRM driver for the passed-through GPU.
    ```
 
 The Media Service playbook starts Jellyfin, Seerr, Sonarr, Radarr, Prowlarr,
-Bazarr, SABnzbd, and qBittorrent. It requires `/dev/dri/renderD128`, grants the Guest's
+Bazarr, SABnzbd, qBittorrent, and Byparr. It requires `/dev/dri/renderD128`, grants the Guest's
 `render` group access, and passes the device and group ID to Jellyfin.
 The playbook also starts cAdvisor as a separate Compose project at
 `/opt/compose/cadvisor`.
@@ -163,31 +168,19 @@ Application bootstrap needs runtime credentials and remains an operator step.
 Use a password manager to generate and retain the passwords. Do not put these
 credentials in inventory, Compose, command-line arguments, or this repository.
 
-On `proxy-01`, create the external Nginx basic-auth file before applying the
-proxy role. `htpasswd` prompts for the password:
-
-```bash
-sudo install -d -o root -g root -m 0750 /etc/nginx/secrets
-sudo htpasswd -cB /etc/nginx/secrets/media-admin.htpasswd <username>
-sudo chown root:www-data /etc/nginx/secrets/media-admin.htpasswd
-sudo chmod 0640 /etc/nginx/secrets/media-admin.htpasswd
-```
-
-Keep the file on `proxy-01`; do not commit it or put its contents in inventory.
-The proxy role checks for the external file and its root ownership and
-permissions. Each administrative route requires this Nginx password and the
-application's own login. Complete the application login setup before allowing
-operators to use the routes.
-
 In Bazarr, select English and Portuguese (Portugal) as subtitle languages and
-create the matching language profile. Leave subtitle providers unconfigured.
+create the matching language profile. Enable the Embedded Subtitles and SubF2M
+providers. Both need no account. SubF2M requires a browser user agent, and the
+series minimum score stays at 80 so its results are accepted. Add SubDL and
+OpenSubtitles.com after creating free accounts and enter their API keys in the
+Bazarr interface. LegendasDivx is the European Portuguese source, but it needs a
+forum account and may face Cloudflare challenges. Never put provider keys in
+inventory, Compose, command-line arguments, or this repository.
 Prowlarr, SABnzbd, and qBittorrent start without accounts, indexers, trackers,
 providers, sources, or credentials. Add settings only after authorization, in
 each application's interface.
 Enable application authentication for Sonarr, Radarr, Prowlarr, Bazarr,
-SABnzbd, and qBittorrent. Use each application's login after Nginx basic
-authentication. Set unique passwords in each application. Do not rely on the
-Nginx password as the application's password.
+SABnzbd, and qBittorrent. Set unique passwords in each application.
 
 1. Open `https://jellyfin.idios` and complete the Jellyfin setup wizard. Create
    the normal Jellyfin administrator and configure libraries at `/media/movies`
@@ -204,6 +197,20 @@ Nginx password as the application's password.
 8. In Seerr's Jellyfin settings, select **Import Jellyfin users**. Review the
    imported users and their request permissions.
 9. Sign out and confirm that an imported non-administrator can sign in.
+10. Add one Radarr server at `http://192.168.1.6:7878`. Use the API key from
+    Radarr, `/data/movies` as the root folder, and the `1080p HEVC` profile.
+    Mark it as the default non-4K server.
+11. Add one Sonarr server at `http://192.168.1.6:8989`. Use the API key from
+    Sonarr, `/data/tv` as the root folder, and the `1080p HEVC` profile. Mark it
+    as the default non-4K server.
+12. Leave 4K servers and override rules unconfigured.
+
+Prowlarr reaches Byparr through the FlareSolverr proxy type. In Prowlarr, open
+**Settings**, then **Indexers**, then **Add Proxy**. Choose **FlareSolverr** and
+set the host to `http://byparr:8191`. Test and save, then assign the proxy to the
+indexers that need challenge solving. Byparr has no authentication, so keep it
+on its private network and review upstream release notes before changing the
+pinned image.
 
 Jellyfin Web receives a tracked `Request media` menu link that opens
 `https://requests.idios`. Clear the browser cache after the first deployment if
@@ -283,7 +290,8 @@ database or `sqlite_directory` for a directory that contains only SQLite
 databases. Both modes use SQLite's online backup command. File and directory
 modes are available for configuration and non-database request-history
 formats. The request-history source includes Seerr's database. Record monitored
-series and films as Operator-managed data before a Rebuild.
+series and films as Operator-managed data before a Rebuild. Byparr is stateless
+and adds no backup source.
 
 The exporter rejects `/etc/media/secrets.env`, `/srv/media`,
 `/var/lib/media/jellyfin/cache`, and any path below them as a source. The
@@ -467,10 +475,8 @@ curl -I https://requests.idios
 Confirm these application behaviors:
 
 - Jellyfin playback works through `https://jellyfin.idios`.
-- Each of `sonarr.idios`, `radarr.idios`, `prowlarr.idios`, and `bazarr.idios`
-  prompts for Nginx basic authentication and then the application's login.
-- `sabnzbd.idios` and `qbittorrent.idios` prompt for Nginx basic authentication
-  and then the application's login.
+- Each administration route accepts only LAN and Tailscale source addresses and
+  prompts for the application's own login.
 - Direct connections to ports 6767, 7878, 8085, 8086, 8989, and 9696 from LAN
   clients fail. Nginx at `192.168.1.3` can reach those ports.
 - Sonarr and Radarr report healthy APIs on `192.168.1.6:8989` and
