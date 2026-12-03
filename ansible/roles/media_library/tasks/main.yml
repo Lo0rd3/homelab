@@ -22,7 +22,6 @@
       - media_library_radarr_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_library_prowlarr_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_library_bazarr_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
-      - media_library_sabnzbd_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_library_qbittorrent_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_library_byparr_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_service_docker_subnet == '172.19.0.0/16'
@@ -185,7 +184,7 @@
     state: present
     pull: policy
     recreate: auto
-    remove_orphans: false
+    remove_orphans: true
     wait: true
     wait_timeout: 360
   when: media_library_deploy

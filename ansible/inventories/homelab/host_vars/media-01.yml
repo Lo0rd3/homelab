@@ -78,12 +78,6 @@ backup_source_export_media_sources:
     mode: directory
     required: true
     exclude_paths: []
-  - source_path: /srv/media-config/sabnzbd
-    relative_path: sabnzbd/config
-    category: database
-    mode: directory
-    required: true
-    exclude_paths: []
   - source_path: /srv/media-config/qbittorrent
     relative_path: qbittorrent/config
     category: database

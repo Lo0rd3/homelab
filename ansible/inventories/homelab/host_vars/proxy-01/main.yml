@@ -68,13 +68,6 @@ nginx_vhosts:
       - 192.168.1.0/24
       - 100.64.0.0/10
 
-  - server_name: sabnzbd.idios
-    upstream_url: http://192.168.1.6:8085
-    websocket: true
-    allow_sources:
-      - 192.168.1.0/24
-      - 100.64.0.0/10
-
   - server_name: qbittorrent.idios
     upstream_url: http://192.168.1.6:8086
     websocket: true
