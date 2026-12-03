@@ -1,6 +1,8 @@
 import unittest
 from pathlib import Path
 
+from jinja2 import Environment
+
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parent
@@ -60,7 +62,7 @@ class MediaServicesTest(unittest.TestCase):
         self.assertNotIn("8191:", compose)
         self.assertIn("networks:\n  default:\n  byparr:", compose)
 
-    def test_private_admin_routes_require_basic_auth_and_app_login(self):
+    def test_private_admin_routes_keep_source_limits_and_app_login(self):
         adguard = (
             ROOT / "inventories/homelab/host_vars/adguard-01.yml"
         ).read_text()
@@ -70,7 +72,6 @@ class MediaServicesTest(unittest.TestCase):
         template = (
             ROOT / "roles/nginx/templates/reverse-proxy.conf.j2"
         ).read_text()
-        nginx_tasks = (ROOT / "roles/nginx/tasks/main.yml").read_text()
         defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
 
@@ -83,10 +84,8 @@ class MediaServicesTest(unittest.TestCase):
         self.assertIn("deny all", template)
         self.assertIn("100.64.0.0/10", proxy)
         self.assertIn("192.168.1.0/24", proxy)
-        self.assertIn("root-owned external Nginx basic-auth files", nginx_tasks)
+        self.assertNotIn("nginx_media_admin_htpasswd_path", proxy)
         self.assertIn("authorized application settings", defaults)
-        self.assertIn("root:root", runbook)
-        self.assertIn("htpasswd", runbook)
         self.assertIn("application's own login", runbook)
         self.assertIn("Portuguese (Portugal)", runbook)
         proxy_admin_routes = proxy.split("nginx_vhosts:", 1)[1]
@@ -94,8 +93,9 @@ class MediaServicesTest(unittest.TestCase):
                          "bazarr.idios", "sabnzbd.idios", "qbittorrent.idios"):
             route = proxy_admin_routes.split(f"server_name: {hostname}", 1)[1]
             route = route.split("- server_name:", 1)[0]
-            self.assertIn("auth_basic: true", route)
-            self.assertIn("auth_basic_user_file:", route)
+            self.assertIn("192.168.1.0/24", route)
+            self.assertIn("100.64.0.0/10", route)
+            self.assertNotIn("auth_basic", route)
         firewall = (
             ROOT / "roles/media_library/files/restrict-admin-ports.sh"
         ).read_text()
@@ -103,6 +103,27 @@ class MediaServicesTest(unittest.TestCase):
         self.assertIn("192.168.1.3/32", firewall)
         for port in ("6767", "7878", "8085", "8086", "8989", "9696"):
             self.assertIn(port, firewall)
+
+    def test_proxy_renders_source_limits_without_basic_authentication(self):
+        template = (
+            ROOT / "roles/nginx/templates/reverse-proxy.conf.j2"
+        ).read_text()
+        rendered = Environment().from_string(template).render(
+            nginx_vhosts=[
+                {
+                    "server_name": "sonarr.idios",
+                    "upstream_url": "http://192.168.1.6:8989",
+                    "allow_sources": ["192.168.1.0/24", "100.64.0.0/10"],
+                }
+            ],
+            nginx_tls_certificate_path="/etc/nginx/secrets/idios.crt",
+            nginx_tls_private_key_path="/etc/nginx/secrets/idios.key",
+        )
+
+        self.assertIn("allow 192.168.1.0/24;", rendered)
+        self.assertIn("allow 100.64.0.0/10;", rendered)
+        self.assertIn("deny all;", rendered)
+        self.assertNotIn("auth_basic", rendered)
 
     def test_admin_firewall_allows_only_proxy_to_published_ports(self):
         firewall = (

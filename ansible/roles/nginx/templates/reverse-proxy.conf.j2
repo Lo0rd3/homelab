@@ -19,12 +19,12 @@ server {
 {% if vhost.auth_basic | default(false) %}
     auth_basic "Media Service administration";
     auth_basic_user_file {{ vhost.auth_basic_user_file }};
+{% endif %}
 {% for source in vhost.allow_sources | default([]) %}
     allow {{ source }};
 {% endfor %}
 {% if vhost.allow_sources | default([]) | length > 0 %}
     deny all;
-{% endif %}
 {% endif %}
 
     ssl_certificate {{ vhost.tls_certificate_path | default(nginx_tls_certificate_path) }};

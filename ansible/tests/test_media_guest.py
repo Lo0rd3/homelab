@@ -82,7 +82,7 @@ class MediaGuestTest(unittest.TestCase):
         self.assertIn("media_library_require_data_mount", tasks)
         self.assertIn("ansible_facts['mounts']", tasks)
 
-    def test_every_administrative_route_uses_basic_auth(self):
+    def test_administrative_routes_keep_lan_and_tailscale_source_limits(self):
         proxy = (
             ROOT / "inventories/homelab/host_vars/proxy-01/main.yml"
         ).read_text()
@@ -93,8 +93,9 @@ class MediaGuestTest(unittest.TestCase):
             route = proxy.split(f"server_name: {name}", 1)[1].split(
                 "\n  - server_name:", 1
             )[0]
-            self.assertIn("auth_basic: true", route)
-            self.assertIn("auth_basic_user_file:", route)
+            self.assertIn("192.168.1.0/24", route)
+            self.assertIn("100.64.0.0/10", route)
+            self.assertNotIn("auth_basic", route)
 
     def test_guest_firewall_limits_published_ports_to_the_proxy_before_docker(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
