@@ -15,6 +15,72 @@ That keeps the split clear and helps me avoid weird half-applied changes.
 
 ## 1. Terraform checks
 
+### Supported offline validation command
+
+After preparing the prerequisites below, run this command from the repository root:
+
+```bash
+HOMELAB_PYTHON=/path/to/venv/bin/python PROMTOOL=/path/to/promtool ./validate-offline.py
+```
+
+The command also works outside the repository when invoked by its absolute path.
+It uses an already installed Python 3 interpreter to start. `HOMELAB_PYTHON`
+selects the prepared Python 3.14 controller environment. Without that variable,
+the command checks and uses the Python interpreter that started it, such as an
+activated virtual environment. Use the actual installed interpreter path rather
+than a version-manager shim that could install Python.
+
+The command checks the exact packages in `ansible/requirements-controller.txt`,
+the installed collection manifests against `ansible/requirements.yml`, initialized
+Terraform local modules, and the exact promtool version in
+`ansible/tests/fixtures/prometheus/version.txt`, currently 3.3.0. It then runs:
+
+- Recursive Terraform formatting checks and environment validation.
+- Ansible inventory parsing and syntax checks for every `playbooks/*.yml`.
+- All repository unit tests with promtool required.
+
+The command runs Ansible through the selected Python interpreter. It does not use
+the proxy wrapper, source `.env`, load Terraform variable files, initialize a
+backend, install packages, download collections, or run live playbooks.
+It clears inherited credentials and command overrides and uses a temporary
+home directory with an empty Terraform CLI configuration. It disables Terraform
+update checks and restricts Ansible to repository-local collections.
+The installed tools, provider binaries, and tracked configuration must be trusted.
+This command is not an operating-system network sandbox.
+
+Missing prerequisites and failed checks return a nonzero status and report
+incomplete validation. The command stops at the first failure. Later checks
+remain unrun. A passing result does not prove live Service health, credential
+validity, backup success, or Restore validity. Trivy scans remain separate CI
+checks and are not part of this local command.
+
+### Prepare prerequisites separately
+
+Preparation is not part of offline validation. Do not fetch missing prerequisites
+while running the command:
+
+1. Provide an installed Terraform executable on `PATH`. CI uses Terraform 1.15.0.
+2. Prepare the Python 3.14 environment and pinned collection archives as described
+   under "Prepare the controller environment" and "Install pinned collections"
+   below.
+3. Provide promtool 3.3.0 through the checksum-verified preparation procedure in
+   `docs/runbooks/monitoring-01.md`. Set `PROMTOOL` to its executable path or put
+   it on `PATH`. The complete command never permits an optional promtool skip.
+4. Prepare Terraform modules and the locked provider binaries separately in
+   `terraform/environments/homelab/.terraform`. Initialization must disable the
+   backend with `terraform init -backend=false -input=false -lockfile=readonly`.
+   Use approved provider artifacts and a filesystem mirror when preparing without
+   registry access. Initialization can otherwise contact the registry, so do not
+   run it under offline-validation approval. Do not supply real credentials or
+   initialize a remote backend. Keep the existing provider lock file unchanged.
+
+The command checks the local module manifest before validation. Terraform
+validation diagnoses missing or incompatible provider binaries without running
+initialization. Its failure blocks completion until preparation is corrected.
+No Terraform plan, state access, or managed infrastructure access is required.
+
+### Individual Terraform checks
+
 From `terraform/environments/homelab`:
 
 ```bash

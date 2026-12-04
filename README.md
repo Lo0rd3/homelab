@@ -92,8 +92,8 @@ collections, TLS/private-key material, and restored backup directories. Keep
 service backup files and restores in protected operator-managed locations, never in
 this repository.
 
-For validation that does not contact managed infrastructure, follow the
-Terraform and Ansible syntax-check commands in
+Run `./validate-offline.py` for the supported offline validation command.
+Prepare its dependencies separately as documented in
 `docs/runbooks/platform-operations.md`. Commands in service runbooks that use
 SSH, `curl`, or `ansible-playbook` without `--syntax-check` contact hosts and
 must be run only when that is intended.
