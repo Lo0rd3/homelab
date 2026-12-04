@@ -36,3 +36,27 @@ _Avoid_: rebuild, recovery
 **Service backup**:
 An archive of **Operator-managed data** produced for central backup. A **Service backup** is not the central Restic repository stored in Backblaze B2.
 _Avoid_: export, dump
+
+**Media disk**:
+The dedicated Proxmox datastore and filesystem that hold media files for the Media Service. Files on the **Media disk** are excluded from a **Service backup**.
+_Avoid_: library, media storage
+
+**Watched**:
+A film or episode marked complete in Jellyfin by every account. One account that has not completed the title keeps it from being **Watched**.
+_Avoid_: viewed, played
+
+**Requested season**:
+A season a requester selected when requesting a series. **Media retention** never deletes a **Requested season**.
+_Avoid_: wanted season, monitored season
+
+**Season buffer**:
+The complete unrequested seasons on either side of a series' **Requested seasons**. **Media retention** keeps them so the library holds a full season before and after the requested range.
+_Avoid_: extra seasons, keep seasons
+
+**Retention report**:
+The list of films and episodes that **Media retention** would delete. Reviewing it precedes the first deletion.
+_Avoid_: dry run, cleanup list
+
+**Media retention**:
+The daily policy that deletes **Watched** files through Sonarr and Radarr after the watch delay, except **Requested seasons** and the **Season buffer**.
+_Avoid_: cleanup, purging, pruning

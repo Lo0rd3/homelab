@@ -211,6 +211,10 @@ and qBittorrent. Set unique passwords in each application.
     Sonarr, `/data/tv` as the root folder, and the `1080p HEVC` profile. Mark it
     as the default non-4K server.
 12. Leave 4K servers and override rules unconfigured.
+13. Create one password-protected local Jellyfin account for every household
+    viewer. Do not share accounts or allow anonymous access. Media retention
+    treats every Jellyfin account as a viewer: a shared account hides one
+    person's incomplete viewing, and an anonymous session stores no watch state.
 
 Prowlarr reaches Byparr through the FlareSolverr proxy type. In Prowlarr, open
 **Settings**, then **Indexers**, then **Add Proxy**. Choose **FlareSolverr** and
