@@ -57,6 +57,33 @@ before Terraform attaches it to `media-01`.
 
 ## 3. Ansible checks
 
+### Prepare the controller environment
+
+The supported controller is `ansible-core==2.21.5` on Python 3.14.
+`ansible/requirements-controller.txt` is the shared dependency declaration for
+CI and local validation. It also pins Jinja2 and PyYAML for the repository tests.
+The controller satisfies the minimum Ansible versions declared by
+`ansible.posix` 1.6.2 and `community.docker` 4.8.1. Keep their existing pins in
+`ansible/requirements.yml`; controller and collection releases are separate.
+
+Prepare a Python 3.14 virtual environment outside the repository. Provision its
+packages through a separate approved artifact process. With the exact packages
+and their transitive dependencies in a local wheel directory, install without
+network access from the repository root:
+
+```bash
+/path/to/venv/bin/python -m pip install --no-index --find-links /path/to/wheels -r ansible/requirements-controller.txt
+```
+
+Activate that environment before the checks below. Missing packages or collection
+artifacts block the affected checks; do not download replacements as part of
+offline validation. CI provisions the same Python minor version and installs the
+shared requirements before its existing pinned collection installation step.
+
+The controller pin does not establish a successful GitHub Actions run. Record
+the updated Ansible job's result after an approved workflow run. Local unit
+tests and syntax checks do not prove live Service health or recoverability.
+
 From `ansible/`:
 
 ### Install pinned collections without infrastructure contact

@@ -1,0 +1,4 @@
+# Shared by CI and the local offline validation environment.
+ansible-core==2.21.5
+Jinja2==3.1.6
+PyYAML==6.0.3
