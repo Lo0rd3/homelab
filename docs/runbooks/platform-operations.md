@@ -137,6 +137,12 @@ I do not want to commit:
 - tokens
 - real API credentials
 
+For Prowlarr and Bazarr diagnostics, use
+[credential-safe Service diagnostics](service-diagnostics.md). That workflow
+reads protected credential files and prints only approved counts and boolean
+states. Do not capture full application configuration or raw authenticated API
+responses in terminal logs, agent sessions, or issue comments.
+
 For the central backup playbook, provide the required untracked secret vars:
 
 ```bash
