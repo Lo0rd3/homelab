@@ -52,7 +52,22 @@ jobs:
               exit 1
             fi
           done
+      - name: Provision pinned promtool
+        run: |
+          version=$(cat tests/fixtures/prometheus/version.txt)
+          archive="prometheus-${version}.linux-amd64.tar.gz"
+          base="https://github.com/prometheus/prometheus/releases/download/v${version}"
+          mkdir -p "$RUNNER_TEMP/promtool"
+          cd "$RUNNER_TEMP/promtool"
+          curl --fail --location --retry 3 "$base/$archive" --output "$archive"
+          curl --fail --location --retry 3 "$base/sha256sums.txt" --output sha256sums.txt
+          grep " ${archive}\$" sha256sums.txt > selected.sha256
+          sha256sum --check --strict selected.sha256
+          tar -xzf "$archive" --strip-components=1 "prometheus-${version}.linux-amd64/promtool"
+          echo "$RUNNER_TEMP/promtool" >> "$GITHUB_PATH"
       - name: Run repository tests
+        env:
+          REQUIRE_PROMTOOL: "1"
         run: python -m unittest discover -s tests -v
 
   trivy:
