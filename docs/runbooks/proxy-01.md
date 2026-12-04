@@ -29,6 +29,7 @@ Additional configured upstreams:
 Use these files as tracked source of truth:
 - `terraform/environments/homelab/terraform.tfvars.example`
 - `ansible/playbooks/proxy.yml`
+- `ansible/playbooks/proxy-nginx.yml`
 - `ansible/playbooks/site.yml`
 - `ansible/inventories/homelab/hosts.yml`
 - `ansible/inventories/homelab/host_vars/proxy-01/main.yml`
@@ -64,11 +65,26 @@ terraform apply
 From `ansible/`:
 
 ```bash
+ansible-playbook playbooks/proxy-nginx.yml --syntax-check
 sh ./run-playbook.sh playbooks/proxy.yml --syntax-check
 ansible-playbook playbooks/site.yml --syntax-check
+python -m unittest discover -s tests -p test_proxy_nginx_workflow.py -v
 ```
 
+The focused syntax check does not need `.env`, a DuckDNS token, or backup
+secret variables. Use the Python environment with Ansible and PyYAML installed
+for tests. Do not install dependencies during offline validation.
+The wrapper for `proxy.yml` reads the external `.env` even for a syntax check.
+
 ## 7. Apply flow
+
+### Approve the exact scope first
+
+Before every command against a Guest or Service, obtain approval for its target,
+exact command, expected changes, restart risk, and data impact. This includes
+read-only SSH, DNS, HTTP, and monitoring diagnostics. Approval for a Nginx update
+does not authorize ACME issuance, backup changes, or a full Guest configuration.
+Obtain renewed approval if the scope changes.
 
 ### Place the local TLS files on `proxy-01`
 
@@ -84,22 +100,65 @@ sudo chmod 0640 /etc/nginx/secrets/idios.crt
 sudo chmod 0600 /etc/nginx/secrets/idios.key
 ```
 
-### Apply the reverse proxy
+### Full proxy configuration with ACME
 
 ```bash
 sh ./run-playbook.sh playbooks/proxy.yml --limit proxy-01
 ```
 
-For steady-state Nginx configuration only, after every required TLS file already
-exists on the host:
+Use this workflow for initial proxy configuration or approved certificate work.
+It can obtain or renew a DuckDNS certificate. It still requires the local TLS
+pair and any external per-vhost TLS and basic-auth files.
+
+### Focused steady-state Nginx updates
+
+After every required local and per-vhost TLS file and external basic-auth file
+already exists on `proxy-01`, use this tracked entrypoint from `ansible/`:
 
 ```bash
-ansible-playbook playbooks/site.yml --limit proxy-01
+ansible-playbook playbooks/proxy-nginx.yml --limit proxy-01
 ```
 
-Do not use this path for an initial rebuild or when DuckDNS certificate issuance
-is required. Use the dedicated wrapper command above so `acme_duckdns` receives
-the required untracked `DUCKDNS_TOKEN`.
+This playbook selects only `nginx`. It does not select `acme_duckdns`, `baseline`,
+`node_exporter`, or `backup_source_export`, even though `proxy-01` belongs to their
+inventory groups. It does not need `DUCKDNS_TOKEN` or the backup export key.
+It is not a Rebuild entrypoint.
+
+The Nginx role checks TLS and authentication prerequisites, enforces TLS file
+permissions, ensures the Nginx package is present, and can refresh the package
+cache. It removes the default site and renders all tracked vhosts, not just the
+edited route. It runs `nginx -t`, ensures Nginx is enabled and started, and reloads
+Nginx through its handler when the rendered configuration changes.
+An invalid configuration stops the play before that reload, but the rendered
+file remains on disk. Correct or revert the tracked change through an approved
+rerun before a later restart.
+
+The approval request must name `proxy-01` at `192.168.1.3`, the command above,
+the changed vhosts, and these expected effects. A reload affects the shared
+proxy, and starting a stopped service changes availability. The role does not
+restore or delete application data and does not replace certificate contents.
+It does change proxy configuration and TLS permissions. Check application data
+impact separately if a changed route points to another Service.
+
+Update DNS through its separate approved workflow when names change. Upstream
+application and firewall changes also require their own approved workflows.
+After the update, obtain approval for the relevant checks in section 8.
+Use hostname-aware TLS requests to verify certificate names and trust. The
+`curl -k` examples below only check routing and do not verify trust.
+
+### Why a dedicated entrypoint
+
+| Option | Scope and decision |
+| --- | --- |
+| `site.yml --limit proxy-01` | Selects baseline, Nginx, node exporter, and backup export through inventory membership. Backup export can fail without its external key. Do not use for focused updates. |
+| `proxy.yml` | Selects DuckDNS ACME when enabled, then Nginx. Reserve for approved full proxy or certificate work. |
+| Tags or an ACME variable override | No existing tags isolate Nginx. A tag scheme needs maintenance across tasks and handlers. Disabling ACME with an extra variable depends on the operator remembering the override. Neither is the supported focused workflow. |
+| `proxy-nginx.yml` | Selects only the complete Nginx role, including prerequisite checks and its reload handler. This is the supported focused workflow. |
+
+Offline tests check the entrypoint, selected role execution scope, TLS/auth file
+checks, and validation before the reload handler. They do not prove live TLS
+validity, successful reloads, upstream health, access controls, or backup success.
+Those checks remain operator work after approval.
 
 ## 8. Validation
 
