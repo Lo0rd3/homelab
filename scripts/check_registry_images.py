@@ -143,27 +143,48 @@ def git(repo, *args):
     )
 
 
-def image_declarations(value, location=(), inherited=None):
+def scalar_variables(value):
+    variables = {}
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str) and isinstance(item, (str, int, float)):
+                variables.setdefault(key, set()).add(str(item))
+            for name, choices in scalar_variables(item).items():
+                variables.setdefault(name, set()).update(choices)
+    elif isinstance(value, list):
+        for item in value:
+            for name, choices in scalar_variables(item).items():
+                variables.setdefault(name, set()).update(choices)
+    return variables
+
+
+def image_declarations(value, location=(), inherited=None, variables=None):
     images = {}
     if isinstance(value, dict):
         for key, item in value.items():
             if isinstance(key, str) and (key == "image" or key.endswith("_image")):
                 if isinstance(item, str):
                     tag = value.get(key + "_tag")
-                    images[location + (key,)] = f"{item}:{tag}" if tag is not None else item
+                    tags = (variables or {}).get(key + "_tag", ())
+                    if tag is None and tags and "@" not in item and ":" not in item.rsplit("/", 1)[-1]:
+                        for inherited_tag in tags:
+                            images[location + (key, inherited_tag)] = f"{item}:{inherited_tag}"
+                    else:
+                        images[location + (key,)] = f"{item}:{tag}" if tag is not None else item
             if isinstance(key, str) and key.endswith("_image_tag") and key[:-4] not in value:
                 for name in (inherited or {}).get(key[:-4], ()):
                     images[location + (key, name)] = f"{name}:{item}"
-            images.update(image_declarations(item, location + (key,), inherited))
+            images.update(image_declarations(item, location + (key,), inherited, variables))
     elif isinstance(value, list):
         for index, item in enumerate(value):
-            images.update(image_declarations(item, location + (index,), inherited))
+            images.update(image_declarations(item, location + (index,), inherited, variables))
     return images
 
 
 def pins_at(repo, revision):
     pins = {}
     documents = []
+    templates = []
     paths = git(repo, "ls-tree", "-r", "--name-only", revision, "--", "ansible").splitlines()
     for path in paths:
         if not path.endswith((".yml", ".yaml", ".j2")) or "/tests/" in path:
@@ -175,18 +196,16 @@ def pins_at(repo, revision):
                 if not match:
                     continue
                 value = match[1].strip()
-                value = re.sub(
-                    r"""{{\s*\w+\s*\|\s*default\(['"]([^'"]+)['"]\)\s*}}""",
-                    lambda match: match[1], value,
-                )
                 value = value.strip("'\"")
-                if "{{" not in value and "${" not in value:
-                    pins[(path, number)] = value
+                templates.append((path, number, value))
             continue
         for number, document in enumerate(yaml.safe_load_all(text)):
             documents.append((path, number, document))
     inherited = {}
+    variables = {}
     for _, _, document in documents:
+        for name, choices in scalar_variables(document).items():
+            variables.setdefault(name, set()).update(choices)
         for location, image in image_declarations(document).items():
             key = location[-1]
             if isinstance(key, str) and key.endswith("_image"):
@@ -195,14 +214,42 @@ def pins_at(repo, revision):
                     name = name.rsplit(":", 1)[0]
                 inherited.setdefault(key, set()).add(name)
     for path, number, document in documents:
-        pins.update(image_declarations(document, (path, number), inherited))
+        pins.update(image_declarations(document, (path, number), inherited, variables))
+    for path, number, value in templates:
+        choices = {value}
+        for expression, name, fallback in re.findall(
+            r"""({{\s*(\w+)\s*(?:\|\s*default\(['"]([^'"]+)['"]\)\s*)?}})""",
+            value,
+        ):
+            replacements = variables.get(name, set()) | ({fallback} if fallback else set())
+            choices = {
+                choice.replace(expression, replacement)
+                for choice in choices for replacement in replacements
+            }
+        if not choices or any("{{" in choice or "${" in choice for choice in choices):
+            pins[(path, number)] = ("unresolved", value)
+        else:
+            pins[(path, number)] = ("pins", tuple(sorted(choices)), value)
     return pins
 
 
 def changed_pins(repo, base, head):
     before = pins_at(repo, base)
     after = pins_at(repo, head)
-    return sorted({pin for location, pin in after.items() if before.get(location) != pin})
+    changed = set()
+    for location, pin in after.items():
+        if before.get(location) == pin:
+            continue
+        if isinstance(pin, tuple):
+            if pin[0] == "unresolved":
+                raise CheckError(
+                    f"Cannot resolve changed image declaration at {location[0]}:{location[1] + 1}. "
+                    "Use a literal pin or tracked scalar image variables."
+                )
+            changed.update(pin[1])
+        else:
+            changed.add(pin)
+    return sorted(changed)
 
 
 def main(argv=None, request=http_json):
@@ -233,6 +280,9 @@ def main(argv=None, request=http_json):
                 print(str(exc), file=sys.stderr)
                 failed = True
         return 1 if failed else 0
+    except CheckError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     except (subprocess.CalledProcessError, yaml.YAMLError):
         print("Image check failed. Check tracked YAML and available Git revisions.", file=sys.stderr)
         return 1

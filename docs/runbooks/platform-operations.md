@@ -100,12 +100,22 @@ service data.
 The separate `Changed container image manifests` CI job contacts public
 registries. It compares the pull request base and head commits and checks changed
 image declarations under `ansible/`. It checks literal Compose images, Ansible
-`*_image` variables with optional `*_image_tag` values, and literal Jinja
-`default()` image pins in Compose and environment templates. Tag-only overrides
-use tracked declarations of the matching image variable. If several repositories
-use the same variable name, the checker checks each declared combination. It
-checks defaults even when inventory overrides them. Keep pins in these forms
-rather than constructing release names with arbitrary template expressions.
+`*_image` variables with optional `*_image_tag` values, and simple Jinja variable
+references with optional literal `default()` values in Compose and environment
+templates. Repository-only overrides use tracked tags of the matching image
+variable. Tag-only overrides use tracked repositories. A repository that already
+has a tag or digest keeps that pin unless its declaration has a sibling tag.
+
+The checker checks each declared combination when variables have several tracked
+values. It does not evaluate Ansible host or group precedence. It also checks
+template defaults even when inventory overrides them. A template-only switch
+between existing image variables checks the newly selected pins.
+
+Changed template declarations that the checker cannot resolve fail before any
+registry requests. The error names the file and line, not the expression.
+This includes missing variables, unsupported filters, and Compose `${NAME}`
+references. Keep pins in the supported forms rather than constructing release
+names with arbitrary template expressions.
 
 The checker requests OCI and Docker schema 2 manifests. For multi-platform
 indexes, it fetches the `linux/amd64` child manifest. It also checks the image
