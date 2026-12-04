@@ -1,0 +1,7 @@
+[
+  {"status": 404, "message": "manifest not found"},
+  {"status": 401, "message": "authentication failed"},
+  {"status": 403, "message": "access denied"},
+  {"status": 429, "message": "rate limited"},
+  {"status": 503, "message": "registry unavailable"}
+]

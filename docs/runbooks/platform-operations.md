@@ -29,6 +29,57 @@ critical Trivy findings fail the workflow. The scans do not initialize a
 Terraform backend or read local state, secrets, temporary files, or restored
 service data.
 
+### Container image manifest checks
+
+The separate `Changed container image manifests` CI job contacts public
+registries. It compares the pull request base and head commits and checks changed
+image declarations under `ansible/`. It checks literal Compose images, Ansible
+`*_image` variables with optional `*_image_tag` values, and literal Jinja
+`default()` image pins in Compose and environment templates. Tag-only overrides
+use tracked declarations of the matching image variable. If several repositories
+use the same variable name, the checker checks each declared combination. It
+checks defaults even when inventory overrides them. Keep pins in these forms
+rather than constructing release names with arbitrary template expressions.
+
+The checker requests OCI and Docker schema 2 manifests. For multi-platform
+indexes, it fetches the `linux/amd64` child manifest. It also checks the image
+config's OS and architecture. All current Docker Guests use `linux/amd64`.
+Update the checker and CI platform policy if that changes.
+
+A missing manifest fails with the image name and a tag-prefix check instruction.
+Authentication failures, denied access, rate limits, registry outages, and
+invalid metadata also fail CI with separate messages. Retry transient failures.
+Check the registry's public pull policy for access failures. The checker uses
+anonymous bearer authentication where required. It does not read Docker login
+files, environment credentials, or GitHub secrets. Private registries need a
+separately reviewed authentication change. Do not put credentials in image names.
+Registry response bodies, tokens, and authentication headers are not printed.
+
+Local offline validation does not run this job or request manifests. With
+PyYAML already installed in the selected Python environment, inspect changed
+pins without registry access:
+
+```bash
+python scripts/check_registry_images.py --base <fixed-base-commit> --list
+```
+
+Run the fixture tests through the existing offline repository test entrypoint:
+
+```bash
+cd ansible
+python -m unittest discover -s tests -v
+```
+
+Neither command downloads dependencies. The checker reads committed Git trees,
+not uncommitted changes or untracked files. Registry requests require the
+separate `--verify` option and are not an offline check.
+
+Manifest availability proves that registry metadata exists for the declared
+platform at check time. It does not prove that layers can be pulled, that the
+application is compatible with stored data, or that a Service works after an
+update. Follow the Service runbook for approved live application verification.
+This check does not complete the Media Service verification in issue #20.
+
 If I am making real infra changes:
 
 ```bash
