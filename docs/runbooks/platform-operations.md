@@ -89,6 +89,7 @@ Examples:
 ansible-playbook playbooks/monitoring.yml --syntax-check
 ansible-playbook playbooks/tailscale.yml --syntax-check
 sh ./run-playbook.sh playbooks/proxy.yml --syntax-check
+ansible-playbook playbooks/proxy-nginx.yml --syntax-check
 ansible-playbook playbooks/adguard.yml --syntax-check
 ansible-playbook playbooks/media.yml --syntax-check
 ansible-playbook playbooks/media-applications.yml --syntax-check
@@ -131,6 +132,13 @@ or `site.yml`. Follow the command approval procedure in
 command, including read-only diagnostics. The focused entrypoint excludes
 Guest baseline, kernel, reboot, retention, backup, and monitoring tasks.
 DNS and proxy changes need separate scope and approval.
+
+For steady-state Nginx changes with all required TLS and authentication files
+already present, use `ansible-playbook playbooks/proxy-nginx.yml --limit proxy-01`
+instead of `site.yml` or `proxy.yml`. This selects only the Nginx role without
+ACME, baseline, node exporter, or backup export. It does not replace the full
+proxy or Rebuild workflow. Follow the scope approval and validation procedure in
+`docs/runbooks/proxy-01.md` before each command against a Guest or Service.
 
 ## 5. Secrets rule
 

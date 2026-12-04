@@ -1,0 +1,6 @@
+---
+- name: Update Nginx configuration using existing proxy TLS material
+  hosts: proxy
+  become: true
+  roles:
+    - role: nginx

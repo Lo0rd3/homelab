@@ -100,6 +100,18 @@ class MediaMonitoringTest(unittest.TestCase):
             ],
         )
 
+    def test_failure_alerts_filter_successful_results(self):
+        rendered = self.env.get_template(
+            "prometheus/rules/system.rules.yml.j2"
+        ).render()
+        rules = yaml.safe_load(rendered)["groups"][0]["rules"]
+        alerts = {rule["alert"]: rule for rule in rules if "alert" in rule}
+
+        for name in ("MediaBackupFailed", "MediaRetentionFailed"):
+            with self.subTest(alert=name):
+                # Alert expressions activate for every returned series, even 0.
+                self.assertNotIn("> bool", alerts[name]["expr"])
+
     def test_alertmanager_has_no_external_notification_delivery(self):
         rendered = self.env.get_template(
             "alertmanager/alertmanager.yml.j2"
