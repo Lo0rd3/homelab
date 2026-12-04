@@ -112,8 +112,9 @@ Before finishing a change:
 
 ## Agent workflows
 
-- GitHub issues are managed with `gh`; read
-  [the issue tracker guide](docs/agents/issue-tracker.md).
+- Before implementing, integrating, or resolving issues, read
+  [the issue tracker guide](docs/agents/issue-tracker.md). It requires combined
+  review against a fixed base before implementation tickets can close.
 - Read issues with `gh` as needed. Ask before remote writes, including creating,
   editing, commenting on, closing, assigning, or relabeling issues.
 - Use the canonical labels documented in
