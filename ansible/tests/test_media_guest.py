@@ -6,6 +6,11 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parent
 
 
+def role_tasks(role):
+    return "\n".join(path.read_text() for path in
+                     sorted((ROOT / "roles" / role / "tasks").glob("*.yml")))
+
+
 class MediaGuestTest(unittest.TestCase):
     def test_inventory_and_playbook_configure_media_guest_foundation(self):
         inventory = (ROOT / "inventories/homelab/hosts.yml").read_text()
@@ -21,7 +26,7 @@ class MediaGuestTest(unittest.TestCase):
 
     def test_media_role_creates_runtime_directories_and_root_owned_secret(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
-        tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
+        tasks = role_tasks("media_guest")
 
         self.assertIn("media_guest_runtime_secret_file:", defaults)
         self.assertIn("owner: root", tasks)
@@ -45,7 +50,7 @@ class MediaGuestTest(unittest.TestCase):
 
     def test_media_role_grants_the_jellyfin_group_render_device_access(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
-        tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
+        tasks = role_tasks("media_guest")
         compose = (
             ROOT / "roles/media_guest/templates/compose.yml.j2"
         ).read_text()
@@ -59,7 +64,7 @@ class MediaGuestTest(unittest.TestCase):
 
     def test_media_role_boots_a_kernel_with_intel_drm_support(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
-        tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
+        tasks = role_tasks("media_guest")
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
 
         self.assertIn("media_guest_kernel_package: linux-image-amd64", defaults)
@@ -91,7 +96,7 @@ class MediaGuestTest(unittest.TestCase):
             "media_library_compose_directory: /opt/compose/media-library",
             defaults,
         )
-        tasks = (ROOT / "roles/media_library/tasks/main.yml").read_text()
+        tasks = role_tasks("media_library")
         self.assertIn("media_library_require_data_mount", tasks)
         self.assertIn("ansible_facts['mounts']", tasks)
 

@@ -66,7 +66,95 @@ disk. Confirm the disk identity before formatting it or adding media. It install
 the Debian kernel package and reboots the Guest when needed to provide the Intel
 DRM driver for the passed-through GPU.
 
-## Apply order
+## Approval before host or Service commands
+
+Obtain operator approval before every command against a host or Service.
+This includes read-only diagnostics, SSH, HTTP requests, DNS queries, Docker
+inspection, and Ansible check mode. An approved apply does not approve later
+diagnostics. The command examples below are procedures, not authorization.
+Offline syntax checks and repository tests do not contact managed infrastructure.
+
+Before execution, present the following for each command:
+
+- The target hosts and Services, with their addresses.
+- The exact command, working directory, inventory, reviewed commit, and any
+  external variable file paths. Do not include secret values.
+- The expected configuration changes and the permitted output fields for
+  diagnostics.
+- The restart risk and expected interruption.
+- The data impact, including application database migrations and the rollback
+  plan. Confirm an appropriate Service backup through separately approved
+  commands before an update that needs one.
+
+The operator must approve each command before it runs. The operator can approve
+an enumerated sequence only when that approval explicitly covers each command.
+Stop on an unexpected result. Additional hosts, commands, variable overrides,
+DNS or proxy changes, reboots, or data operations require renewed approval.
+Do not use a broader playbook or skip validation to work around a failed update.
+Do not print full application settings or credentials during diagnostics.
+
+## Application updates on a configured Guest
+
+Use the tracked `media-applications.yml` entrypoint for steady-state application
+updates. Do not create a temporary deployment playbook or use
+`site.yml --limit media-01` for this scope.
+
+The Guest must already have Docker and the Compose plugin, the dedicated
+filesystem mounted at `/srv/media`, the working GPU device, and protected runtime
+API secrets. This entrypoint does not prepare those prerequisites.
+
+From `ansible/`, check the selected tasks offline:
+
+```bash
+ansible-playbook playbooks/media-applications.yml --syntax-check
+ansible-playbook playbooks/media-applications.yml --list-tasks --limit media-01
+```
+
+After approval for this exact command, run from `ansible/`:
+
+```bash
+ansible-playbook playbooks/media-applications.yml --limit media-01
+```
+
+The target is `media-01` at `192.168.1.6`. The command updates the two managed
+Compose definitions, Jellyfin Web configuration, application directories and
+permissions, runtime secret file permissions, library bootstrap and policy, and
+the application firewall scripts and units. It validates both rendered Compose
+projects before either application update. It applies pending firewall handlers
+before application updates, waits for Compose startup, applies the Sonarr and
+Radarr policy, and then checks Jellyfin and Seerr HTTP health on the Guest.
+
+Docker can pull the configured images and recreate changed applications. Expect
+playback and request interruption. Applications can migrate their databases at
+startup. The command preserves application data directories and does not
+intentionally delete media or restore data. An application image rollback alone
+does not undo a database migration. Use the approved Service backup and Restore
+procedure if the application's migration cannot be reversed.
+
+This entrypoint does not run baseline, Docker installation, kernel, GRUB,
+reboot, retention, backup, node exporter, or cAdvisor tasks. It does not change
+retention activation. An already active retention timer and existing backup
+timers continue independently. It does not establish backup success or Restore
+validity.
+
+Use `media.yml` for full Guest configuration, including baseline, Docker,
+kernel and possible reboot, retention, and monitoring configuration. A Rebuild
+also needs the Terraform and Proxmox steps below. Neither entrypoint replaces
+the dedicated backup configuration procedure.
+
+New names or routes need separate AdGuard DNS and proxy configuration.
+`media-applications.yml` changes neither `adguard-01` at `192.168.1.252` nor
+`proxy-01` at `192.168.1.3`. Follow their runbooks and obtain separate command
+approvals. Proxy TLS or certificate issuance is outside the application update
+scope. Use the focused Nginx workflow in `docs/runbooks/proxy-01.md` when its
+prerequisites hold.
+
+The automated health checks do not prove DNS, proxy access controls,
+authentication, GPU transcoding, backup success, or Restore validity. Obtain
+approval for each required live validation command below. Record unperformed
+checks as outstanding operator verification, not completed acceptance criteria.
+
+## Full Guest apply order
 
 1. Prepare and verify the Proxmox `media` storage through
    `docs/runbooks/proxmox-media-storage.md`.
@@ -479,6 +567,8 @@ From `ansible/`:
 ```bash
 ansible-inventory --graph
 ansible-playbook playbooks/media.yml --syntax-check
+ansible-playbook playbooks/media-applications.yml --syntax-check
+ansible-playbook playbooks/media-applications.yml --list-tasks --limit media-01
 sh ./run-playbook.sh playbooks/proxy.yml --syntax-check
 ansible-playbook playbooks/adguard.yml --syntax-check
 ansible-playbook playbooks/site.yml --syntax-check
@@ -491,7 +581,8 @@ service health.
 
 ## Live validation
 
-After an approved apply, verify on `media-01`:
+After an approved apply, obtain approval for each diagnostic command before
+execution. Verify on `media-01`:
 
 ```bash
 sudo docker compose -f /opt/compose/media/compose.yml ps

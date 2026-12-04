@@ -119,6 +119,7 @@ sh ./run-playbook.sh playbooks/proxy.yml --syntax-check
 ansible-playbook playbooks/proxy-nginx.yml --syntax-check
 ansible-playbook playbooks/adguard.yml --syntax-check
 ansible-playbook playbooks/media.yml --syntax-check
+ansible-playbook playbooks/media-applications.yml --syntax-check
 ansible-playbook playbooks/proxmox-gpu-passthrough.yml --syntax-check
 ```
 
@@ -150,6 +151,14 @@ ansible-playbook playbooks/media.yml --limit media-01
 ```
 
 If a playbook needs a secret at runtime, I want to pass it in as an external var instead of storing it in Git.
+
+For steady-state Media Service application updates, use
+`playbooks/media-applications.yml --limit media-01` instead of `media.yml`
+or `site.yml`. Follow the command approval procedure in
+`docs/runbooks/media-01.md`. It requires approval for each host or Service
+command, including read-only diagnostics. The focused entrypoint excludes
+Guest baseline, kernel, reboot, retention, backup, and monitoring tasks.
+DNS and proxy changes need separate scope and approval.
 
 For steady-state Nginx changes with all required TLS and authentication files
 already present, use `ansible-playbook playbooks/proxy-nginx.yml --limit proxy-01`
