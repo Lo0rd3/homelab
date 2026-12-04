@@ -1,0 +1,24 @@
+---
+- name: Validate Jellyfin health after the application update
+  ansible.builtin.uri:
+    url: "http://{{ media_guest_listen_address }}:{{ media_guest_jellyfin_port }}/health"
+    status_code: 200
+    use_proxy: false
+    return_content: false
+  register: media_guest_jellyfin_health
+  until: media_guest_jellyfin_health.status == 200
+  retries: 12
+  delay: 5
+  when: media_guest_deploy
+
+- name: Validate Seerr health after the application update
+  ansible.builtin.uri:
+    url: "http://{{ media_guest_listen_address }}:{{ media_guest_seerr_port }}/api/v1/settings/public"
+    status_code: 200
+    use_proxy: false
+    return_content: false
+  register: media_guest_seerr_health
+  until: media_guest_seerr_health.status == 200
+  retries: 12
+  delay: 5
+  when: media_guest_deploy
