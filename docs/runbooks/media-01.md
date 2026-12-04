@@ -581,6 +581,11 @@ service health.
 
 ## Live validation
 
+For Prowlarr and Bazarr configuration summaries, use the allowlisted commands
+in [credential-safe Service diagnostics](service-diagnostics.md). Never print
+full application configuration or raw authenticated API responses into a
+session or issue. Each diagnostic command requires approval before execution.
+
 After an approved apply, obtain approval for each diagnostic command before
 execution. Verify on `media-01`:
 
