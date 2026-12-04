@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -174,6 +176,38 @@ print(json.dumps({"python": [3, 14], "packages": {"ansible-core": "2.19.0"}}))
         self.write("ansible/.ansible/collections/ansible_collections/ansible/posix/MANIFEST.json",
                    '{"collection_info": {"namespace": "ansible", "name": "posix", "version": "2.0.0"}}')
         self.assert_prerequisite_failure(self.run_command(), "collection ansible.posix 1.6.2")
+
+    def test_inventory_filter_dependency_is_explicitly_pinned(self):
+        requirements = yaml.safe_load((ROOT / "ansible/requirements.yml").read_text())
+        pins = {item["name"]: item["version"] for item in requirements["collections"]}
+        self.assertEqual(pins.get("community.library_inventory_filtering_v1"), "1.1.5")
+
+    def test_inventory_filter_dependency_requires_the_pinned_manifest(self):
+        self.executable("controller", """
+if len(sys.argv) > 3:
+    print(json.dumps({"python": [3, 14], "packages": {
+        "ansible-core": "2.21.5", "Jinja2": "3.1.6", "PyYAML": "6.0.3"}}))
+else:
+    print(json.dumps([{"name": "community.library_inventory_filtering_v1", "version": "1.1.5"}]))
+""")
+        for version in (None, "1.1.4", "1.1.5"):
+            with self.subTest(version=version):
+                if version:
+                    self.write(
+                        "ansible/.ansible/collections/ansible_collections/community/"
+                        "library_inventory_filtering_v1/MANIFEST.json",
+                        json.dumps({"collection_info": {
+                            "namespace": "community",
+                            "name": "library_inventory_filtering_v1", "version": version,
+                        }}),
+                    )
+                result = self.run_command()
+                if version == "1.1.5":
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                else:
+                    self.assert_prerequisite_failure(
+                        result, "collection community.library_inventory_filtering_v1 1.1.5",
+                    )
 
     def test_missing_module_initialization_never_runs_init(self):
         (self.root / "terraform/environments/homelab/.terraform/modules/modules.json").unlink()

@@ -180,8 +180,10 @@ The supported controller is `ansible-core==2.21.5` on Python 3.14.
 `ansible/requirements-controller.txt` is the shared dependency declaration for
 CI and local validation. It also pins Jinja2 and PyYAML for the repository tests.
 The controller satisfies the minimum Ansible versions declared by
-`ansible.posix` 1.6.2 and `community.docker` 4.8.1. Keep their existing pins in
-`ansible/requirements.yml`; controller and collection releases are separate.
+`ansible.posix` 1.6.2 and `community.docker` 4.8.1.
+`ansible/requirements.yml` also pins the `community.docker` dependency
+`community.library_inventory_filtering_v1` to 1.1.5. Prepare its archive with the
+other pinned collections. Controller and collection releases are separate.
 
 Prepare a Python 3.14 virtual environment outside the repository. Provision its
 packages through a separate approved artifact process. With the exact packages
