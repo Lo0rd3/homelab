@@ -1,0 +1,125 @@
+rule_files:
+  - system.rules.yml
+evaluation_interval: 1m
+tests:
+  - name: Successful backup and retention do not alert on boolean zero
+    interval: 1m
+    input_series:
+      - series: homelab_backup_last_success_timestamp_seconds{target="media-01"}
+        values: "2000+0x15"
+      - series: homelab_backup_last_failure_timestamp_seconds{target="media-01"}
+        values: "1000+0x15"
+      - series: homelab_media_retention_last_success_timestamp_seconds
+        values: "2000+0x15"
+      - series: homelab_media_retention_last_failure_timestamp_seconds
+        values: "1000+0x15"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MediaBackupFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: MediaRetentionFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: BackupFailed
+        exp_alerts: []
+    promql_expr_test:
+      - expr: homelab_media_retention_failure_state
+        eval_time: 15m
+        exp_samples:
+          - labels: '{__name__="homelab_media_retention_failure_state"}'
+            value: 0
+  - name: Newer failures activate media and generic backup alerts
+    interval: 1m
+    input_series:
+      - series: homelab_backup_last_success_timestamp_seconds{target="media-01"}
+        values: "1000+0x15"
+      - series: homelab_backup_last_failure_timestamp_seconds{target="media-01"}
+        values: "2000+0x15"
+      - series: homelab_media_retention_last_success_timestamp_seconds
+        values: "1000+0x15"
+      - series: homelab_media_retention_last_failure_timestamp_seconds
+        values: "2000+0x15"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"MediaBackupFailed|MediaRetentionFailed|BackupFailed",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 3
+      - expr: homelab_media_retention_failure_state
+        eval_time: 15m
+        exp_samples:
+          - labels: '{__name__="homelab_media_retention_failure_state"}'
+            value: 1
+  - name: Equal result timestamps do not report failure
+    interval: 1m
+    input_series:
+      - series: homelab_backup_last_success_timestamp_seconds{target="media-01"}
+        values: "1000+0x15"
+      - series: homelab_backup_last_failure_timestamp_seconds{target="media-01"}
+        values: "1000+0x15"
+      - series: homelab_media_retention_last_success_timestamp_seconds
+        values: "1000+0x15"
+      - series: homelab_media_retention_last_failure_timestamp_seconds
+        values: "1000+0x15"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"MediaBackupFailed|MediaRetentionFailed|BackupFailed",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+  - name: Missing metrics activate only the missing status alert after ten minutes
+    interval: 1m
+    input_series: []
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="BackupStatusMissing",target="media-01",alertstate="firing"}) or vector(0)
+        eval_time: 9m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: count(ALERTS{alertname="BackupStatusMissing",target="media-01",alertstate="firing"}) or vector(0)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname=~"MediaBackupFailed|MediaRetentionFailed|BackupFailed",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+  - name: Success-only metrics do not imply failure or missing status
+    interval: 1m
+    input_series:
+      - series: homelab_backup_last_success_timestamp_seconds{target="media-01"}
+        values: "1000+0x15"
+      - series: homelab_media_retention_last_success_timestamp_seconds
+        values: "1000+0x15"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"MediaBackupFailed|MediaRetentionFailed|BackupFailed",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: count(ALERTS{alertname="BackupStatusMissing",target="media-01",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+  - name: Backup age exceeds the configured 26 hour limit
+    interval: 1h
+    input_series:
+      - series: homelab_backup_last_success_timestamp_seconds{target="media-01"}
+        values: "0+0x27"
+      - series: homelab_backup_last_failure_timestamp_seconds{target="media-01"}
+        values: "0+0x27"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="BackupStale",target="media-01",alertstate="firing"}) or vector(0)
+        eval_time: 26h
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: count(ALERTS{alertname="BackupStale",target="media-01",alertstate="firing"}) or vector(0)
+        eval_time: 26h1m
+        exp_samples:
+          - labels: '{}'
+            value: 1

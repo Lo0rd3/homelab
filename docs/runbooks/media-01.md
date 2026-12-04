@@ -301,6 +301,46 @@ integration credentials stored inside application configuration are included
 in the encrypted Service backup. Supply `/etc/media/secrets.env` separately
 after a Rebuild.
 
+### Offline application data coverage
+
+From `ansible/`, run the existing repository test entrypoint with Python that
+has Ansible, Jinja2, and PyYAML installed:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+CI runs the same entrypoint. `test_media_backup_coverage.py` renders both
+tracked Media Service Compose templates with role defaults and tracked Guest
+variables. It parses their mounts without Docker or runtime secret expansion.
+It requires no credentials, B2 access, live backup, or managed infrastructure.
+
+Every declared persistent mount needs a source in
+`backup_source_export_media_sources` or an explicit exclusion in
+`backup_source_export_media_exclusion_reasons` with a nonempty reason.
+Keep the path reasons synchronized with
+`backup_source_export_media_excluded_paths` and per-source `exclude_paths`.
+Directory sources cover their descendants. A file source cannot cover a
+directory's descendants. Shared mounts use the same coverage definition.
+Read-only application data still needs coverage. The `/srv/media` exclusion
+covers replaceable media and downloads even when an application mounts them
+read-only. Applications with no persistent mounts and tmpfs mounts need no
+Service backup source.
+
+Named volumes require an exclusion keyed as `volume:<effective-volume-name>`.
+For example, `volume:media-library_scratch` identifies a project-scoped
+`scratch` volume. An explicit Compose volume `name` takes precedence.
+A host directory backup does not prove coverage of a Docker-managed volume.
+Before keeping Operator-managed data in a named volume, add a supported
+export method and extend the comparison. Do not exclude required data merely
+to pass CI. Anonymous volumes and relative bind paths fail the comparison.
+Use named sources or absolute Guest paths. This check covers declared mounts,
+not persistence declared only inside an image.
+
+Configuration coverage does not prove exporter deployment, backup success,
+Restic integrity, or Restore validity. Issue #26 still requires live exporter
+and runbook verification under separate operator approval.
+
 ## Retention review and activation
 
 The daily `homelab-media-retention.timer` starts in report mode. The service
