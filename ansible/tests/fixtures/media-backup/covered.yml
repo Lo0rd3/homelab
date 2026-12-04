@@ -1,0 +1,23 @@
+projects:
+  media-library:
+    services:
+      new-app:
+        image: example.invalid/new-app:1
+        volumes:
+          - /srv/media-config/new-app:/config
+      companion:
+        image: example.invalid/companion:1
+        volumes:
+          - type: bind
+            source: /srv/media-config/new-app
+            target: /shared
+            read_only: true
+      stateless:
+        image: example.invalid/stateless:1
+        tmpfs:
+          - /tmp
+sources:
+  - source_path: /srv/media-config/new-app
+    mode: directory
+    exclude_paths: []
+exclusions: {}
