@@ -37,9 +37,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
-      - name: Install Ansible
-        run: python -m pip install ansible-core
+          python-version: "3.14"
+      - name: Install controller and test dependencies
+        run: python -m pip install -r requirements-controller.txt
       - name: Install pinned collections
         run: ansible-galaxy collection install -r requirements.yml -p .ansible/collections
       - name: Validate inventory
@@ -52,8 +52,45 @@ jobs:
               exit 1
             fi
           done
+      - name: Provision pinned promtool
+        run: |
+          version=$(cat tests/fixtures/prometheus/version.txt)
+          archive="prometheus-${version}.linux-amd64.tar.gz"
+          base="https://github.com/prometheus/prometheus/releases/download/v${version}"
+          mkdir -p "$RUNNER_TEMP/promtool"
+          cd "$RUNNER_TEMP/promtool"
+          curl --fail --location --retry 3 "$base/$archive" --output "$archive"
+          curl --fail --location --retry 3 "$base/sha256sums.txt" --output sha256sums.txt
+          grep " ${archive}\$" sha256sums.txt > selected.sha256
+          sha256sum --check --strict selected.sha256
+          tar -xzf "$archive" --strip-components=1 "prometheus-${version}.linux-amd64/promtool"
+          echo "$RUNNER_TEMP/promtool" >> "$GITHUB_PATH"
       - name: Run repository tests
+        env:
+          REQUIRE_PROMTOOL: "1"
         run: python -m unittest discover -s tests -v
+
+  registry-images:
+    name: Changed container image manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install image checker dependency
+        run: python -m pip install PyYAML==6.0.3
+      - name: Verify changed image manifests for Guest architecture
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          python scripts/check_registry_images.py
+          --base "$BASE_SHA" --head "$HEAD_SHA"
+          --platform linux/amd64 --verify
 
   trivy:
     name: Trivy security scans

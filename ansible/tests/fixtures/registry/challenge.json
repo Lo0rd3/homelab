@@ -1,0 +1,3 @@
+{
+  "WWW-Authenticate": "Bearer realm=\"https://ghcr.io/token\",service=\"ghcr.io\",scope=\"repository:example/app:pull\""
+}

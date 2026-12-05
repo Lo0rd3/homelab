@@ -100,7 +100,7 @@ groups:
       - alert: MediaBackupFailed
         expr: >-
           homelab_backup_last_failure_timestamp_seconds{target="media-01"}
-          > bool homelab_backup_last_success_timestamp_seconds{target="media-01"}
+          > homelab_backup_last_success_timestamp_seconds{target="media-01"}
         labels:
           severity: critical
           service: media
@@ -111,7 +111,7 @@ groups:
       - alert: MediaRetentionFailed
         expr: >-
           homelab_media_retention_last_failure_timestamp_seconds
-          > bool homelab_media_retention_last_success_timestamp_seconds
+          > homelab_media_retention_last_success_timestamp_seconds
         labels:
           severity: critical
           service: media
