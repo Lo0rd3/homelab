@@ -3,6 +3,7 @@ from pathlib import Path
 
 from jinja2 import Environment
 from test_media_guest import role_tasks
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,6 +11,26 @@ REPO_ROOT = ROOT.parent
 
 
 class MediaServicesTest(unittest.TestCase):
+    def test_library_compose_contains_only_current_services_and_removes_orphans(self):
+        defaults = yaml.safe_load(
+            (ROOT / "roles/media_library/defaults/main.yml").read_text()
+        )
+        template = (ROOT / "roles/media_library/templates/compose.yml.j2").read_text()
+        compose = yaml.safe_load(Environment().from_string(template).render(defaults))
+        self.assertEqual(
+            set(compose["services"]),
+            {"sonarr", "radarr", "prowlarr", "byparr", "bazarr", "qbittorrent"},
+        )
+        tasks = yaml.safe_load(
+            (ROOT / "roles/media_library/tasks/deploy.yml").read_text()
+        )
+        deployment = next(
+            task["community.docker.docker_compose_v2"]
+            for task in tasks
+            if "community.docker.docker_compose_v2" in task
+        )
+        self.assertTrue(deployment["remove_orphans"])
+
     def test_acquisition_and_subtitle_services_are_pinned_and_unconfigured(self):
         defaults = (
             ROOT / "roles/media_library/defaults/main.yml"
@@ -18,7 +39,7 @@ class MediaServicesTest(unittest.TestCase):
             ROOT / "roles/media_library/templates/compose.yml.j2"
         ).read_text()
 
-        for service in ("prowlarr", "bazarr", "sabnzbd", "qbittorrent", "byparr"):
+        for service in ("prowlarr", "bazarr", "qbittorrent", "byparr"):
             self.assertIn(f"media_library_{service}_image:", defaults)
             self.assertRegex(
                 defaults,
@@ -78,7 +99,7 @@ class MediaServicesTest(unittest.TestCase):
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
 
         for hostname in ("sonarr.idios", "radarr.idios", "prowlarr.idios",
-                         "bazarr.idios", "sabnzbd.idios", "qbittorrent.idios"):
+                         "bazarr.idios", "qbittorrent.idios"):
             self.assertIn(f"domain: {hostname}", adguard)
             self.assertIn(f"server_name: {hostname}", proxy)
         self.assertIn("auth_basic", template)
@@ -92,7 +113,7 @@ class MediaServicesTest(unittest.TestCase):
         self.assertIn("Portuguese (Portugal)", runbook)
         proxy_admin_routes = proxy.split("nginx_vhosts:", 1)[1]
         for hostname in ("sonarr.idios", "radarr.idios", "prowlarr.idios",
-                         "bazarr.idios", "sabnzbd.idios", "qbittorrent.idios"):
+                         "bazarr.idios", "qbittorrent.idios"):
             route = proxy_admin_routes.split(f"server_name: {hostname}", 1)[1]
             route = route.split("- server_name:", 1)[0]
             self.assertIn("192.168.1.0/24", route)
@@ -103,7 +124,7 @@ class MediaServicesTest(unittest.TestCase):
         ).read_text()
         self.assertIn("DOCKER-USER", firewall)
         self.assertIn("192.168.1.3/32", firewall)
-        for port in ("6767", "7878", "8085", "8086", "8989", "9696"):
+        for port in ("6767", "7878", "8086", "8989", "9696"):
             self.assertIn(port, firewall)
 
     def test_proxy_renders_source_limits_without_basic_authentication(self):

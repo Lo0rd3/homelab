@@ -8,7 +8,7 @@
     state: present
     pull: policy
     recreate: auto
-    remove_orphans: false
+    remove_orphans: true
     wait: true
     wait_timeout: 360
   when: media_library_deploy

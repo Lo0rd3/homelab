@@ -106,7 +106,7 @@ class MediaGuestTest(unittest.TestCase):
         ).read_text()
         for name in (
             "sonarr.idios", "radarr.idios", "prowlarr.idios", "bazarr.idios",
-            "sabnzbd.idios", "qbittorrent.idios",
+            "qbittorrent.idios",
         ):
             route = proxy.split(f"server_name: {name}", 1)[1].split(
                 "\n  - server_name:", 1
@@ -127,7 +127,7 @@ class MediaGuestTest(unittest.TestCase):
             ROOT / "roles/media_guest/templates/media-proxy-firewall.service.j2"
         ).read_text()
 
-        for port in ("8096", "5055", "8989", "7878", "9696", "6767", "8085", "8086"):
+        for port in ("8096", "5055", "8989", "7878", "9696", "6767", "8086"):
             self.assertIn(f"- {port}", defaults)
         self.assertIn(
             "--ctstate ESTABLISHED,RELATED -j RETURN",
