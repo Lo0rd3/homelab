@@ -74,6 +74,48 @@ ansible-playbook playbooks/monitoring.yml --syntax-check
 ansible-playbook playbooks/site.yml --syntax-check
 ```
 
+### Offline Prometheus and ordering tests
+
+Activate the supported Python controller environment described in
+`platform-operations.md` before running repository tests. Use its Python, Jinja2,
+and PyYAML dependencies rather than a separate monitoring test environment.
+
+Promtool is a separate prerequisite. The required version is `3.3.0`, recorded
+in `ansible/tests/fixtures/prometheus/version.txt`. It matches the tracked
+Prometheus image version. Through a separate approved artifact process, obtain
+the matching Prometheus release archive for the workstation architecture, verify
+its release checksum, and extract `promtool` outside the repository. Set
+`PROMTOOL` to that executable, or put it on `PATH`. Do not download or run a
+container image as part of offline validation.
+
+From `ansible/`, run the complete repository tests with promtool required:
+
+```bash
+PROMTOOL=/path/to/promtool REQUIRE_PROMTOOL=1 python -m unittest discover -s tests -v
+```
+
+CI provisions the pinned Linux amd64 release and verifies its published SHA256
+checksum in a separate preparation step. CI sets `REQUIRE_PROMTOOL=1`, so a
+missing executable fails rather than skips the monitoring checks. Local tests
+without that flag report a skip when promtool is absent. A skipped check is
+incomplete validation, not a pass. A wrong promtool version always fails.
+Neither test mode downloads tools or contacts a Guest.
+
+The tests render the tracked Prometheus templates with monitoring inventory
+variables into a temporary directory. They relocate only the rule file mount
+path and run `promtool check config`, `promtool check rules`, and fixture-based
+`promtool test rules`. Fixtures cover successful, failed, equal, and missing
+results, backup age, and disk alert thresholds and durations. Boolean comparison
+results remain useful as dashboard gauges, but failure alert expressions must
+filter successful results rather than return a zero-valued series.
+
+Task-order tests check that restart notifications precede a synchronous handler
+flush before runtime validation. They also check that Grafana can read its secret
+and read and write its data directory before HTTP health checks. These are checks
+of Tracked configuration. They do not prove a running deployment, live health,
+backup integrity, or Restore validity. Issues #5 and #6 still require the approved
+live drill and its resulting documentation.
+
 ## 7. Apply flow
 
 If I need to create or rotate the Grafana admin password, I can pass it at runtime:

@@ -44,6 +44,38 @@ backs the Proxmox root filesystem. It creates one GPT partition, formats it as
 ext4 with the `media` label, mounts it at `/mnt/pve/media` through `/etc/fstab`,
 and registers it as Proxmox storage named `media`.
 
+Before erasure, the role runs read-only help or version probes for `wipefs`,
+`parted`, `partprobe`, `mkfs.ext4`, `blkid`, `pvesm`, and `grep`. It requires
+`blkid` help to advertise `--match-tag` and checks help for both Proxmox storage
+status and registration. A missing utility or failed probe stops the playbook
+before erasure, partitioning, or formatting.
+
+## Offline simulation
+
+Use the prepared Ansible controller Python environment to run the repository
+tests from `ansible/`:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+CI runs the same test entrypoint. The storage simulation needs the controller's
+`ansible-core` and PyYAML dependencies. It does not install dependencies or
+download collections.
+
+The simulation runs the role's assertions, conditions, and loops through
+Ansible. It replaces every disk command, device inspection, mount, directory
+creation, and partition wait with a controller-only fake action. The fake action
+records a JSON trace and changes only temporary simulated state. Unknown modules
+or commands fail rather than execute a real operation.
+
+Tests cover missing utilities, unsupported utility probes and `blkid` options,
+invalid identifiers, confirmation mismatches, non-disk devices, root-disk
+protection, preparation order, and a rerun with an existing valid filesystem and
+storage registration. These checks do not prove real utility compatibility,
+device identity, mount persistence, or live storage health. They grant no
+approval to run the playbook or contact managed infrastructure.
+
 ## Verification
 
 At the Proxmox console, run:

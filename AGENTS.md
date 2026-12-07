@@ -36,8 +36,11 @@ Pinned Ansible collections must already exist in `.ansible/collections`.
 Do not fetch unpinned collections from Galaxy during validation.
 Pull request CI also runs Trivy scans for Terraform configuration and tracked
 dependency files. CI installs pinned collections from `requirements.yml`.
-Keep the Ansible controller version pinned in CI and documented here when it
-is set.
+Use Ansible controller `ansible-core==2.21.5` with Python 3.14.
+CI and local validation share `ansible/requirements-controller.txt`, which also
+pins the Jinja2 and PyYAML test dependencies. Prepare this environment separately
+from offline checks. See [platform operations](docs/runbooks/platform-operations.md)
+for preparation and validation limits.
 
 Treat Terraform plans, Ansible runs without `--syntax-check`, SSH, `curl`,
 `ansible -m ping`, B2, and DuckDNS as live operations. Ask before running them.
@@ -109,8 +112,9 @@ Before finishing a change:
 
 ## Agent workflows
 
-- GitHub issues are managed with `gh`; read
-  [the issue tracker guide](docs/agents/issue-tracker.md).
+- Before implementing, integrating, or resolving issues, read
+  [the issue tracker guide](docs/agents/issue-tracker.md). It requires combined
+  review against a fixed base before implementation tickets can close.
 - Read issues with `gh` as needed. Ask before remote writes, including creating,
   editing, commenting on, closing, assigning, or relabeling issues.
 - Use the canonical labels documented in

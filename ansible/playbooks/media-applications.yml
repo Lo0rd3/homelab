@@ -1,0 +1,33 @@
+---
+- name: Update Media Service applications on a configured Guest
+  hosts: media
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Prepare and validate the library Compose project
+      ansible.builtin.import_role:
+        name: media_library
+        tasks_from: prepare
+
+    - name: Prepare and validate the playback and requests Compose project
+      ansible.builtin.import_role:
+        name: media_guest
+        tasks_from: prepare
+
+    - name: Apply application firewall changes before updating containers
+      ansible.builtin.meta: flush_handlers
+
+    - name: Update the library applications and policy
+      ansible.builtin.import_role:
+        name: media_library
+        tasks_from: deploy
+
+    - name: Update playback and requests applications
+      ansible.builtin.import_role:
+        name: media_guest
+        tasks_from: deploy
+
+    - name: Validate updated Media Service health
+      ansible.builtin.import_role:
+        name: media_guest
+        tasks_from: validate

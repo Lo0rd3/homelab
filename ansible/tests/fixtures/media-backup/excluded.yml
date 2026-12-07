@@ -1,0 +1,21 @@
+projects:
+  media-library:
+    services:
+      new-app:
+        image: example.invalid/new-app:1
+        volumes:
+          - /srv/media-config/new-app:/config
+          - /srv/media/movies:/movies:ro
+          - type: bind
+            source: /srv/media/downloads
+            target: /downloads
+          - scratch:/scratch
+          - type: tmpfs
+            target: /tmp
+    volumes:
+      scratch: {}
+sources: []
+exclusions:
+  /srv/media-config/new-app: Test data is disposable and recreated on startup.
+  /srv/media: Media files and downloads are replaceable.
+  volume:media-library_scratch: Scratch files are disposable.

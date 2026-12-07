@@ -1,0 +1,105 @@
+rule_files:
+  - system.rules.yml
+evaluation_interval: 1m
+tests:
+  - name: Media usage below 75 percent does not alert
+    interval: 1m
+    input_series:
+      - series: node_filesystem_size_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype="ext4"}
+        values: "100+0x15"
+      - series: node_filesystem_avail_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype="ext4"}
+        values: "26+0x15"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"MediaDiskWarning|MediaDiskCritical",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+  - name: Media usage at 75 percent warns only after ten minutes
+    interval: 1m
+    input_series:
+      - series: node_filesystem_size_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype="ext4"}
+        values: "100+0x15"
+      - series: node_filesystem_avail_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype="ext4"}
+        values: "25+0x15"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="MediaDiskWarning",alertstate="firing"}) or vector(0)
+        eval_time: 9m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: count(ALERTS{alertname="MediaDiskWarning",alertstate="firing"}) or vector(0)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="MediaDiskCritical",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+  - name: Media usage at 90 percent is critical instead of warning
+    interval: 1m
+    input_series:
+      - series: node_filesystem_size_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype="ext4"}
+        values: "100+0x15"
+      - series: node_filesystem_avail_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype="ext4"}
+        values: "10+0x15"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="MediaDiskCritical",alertstate="firing"}) or vector(0)
+        eval_time: 9m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: count(ALERTS{alertname="MediaDiskCritical",alertstate="firing"}) or vector(0)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="MediaDiskWarning",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+  - name: Short disk pressure resets before the duration expires
+    interval: 1m
+    input_series:
+      - series: node_filesystem_size_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype="ext4"}
+        values: "100+0x20"
+      - series: node_filesystem_avail_bytes{job="node_exporter",instance="192.168.1.6:9100",mountpoint="/srv/media",fstype="ext4"}
+        values: "10+0x8 26+0x11"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"MediaDiskWarning|MediaDiskCritical",alertstate="firing"}) or vector(0)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+  - name: Root filesystem below 15 percent free alerts after ten minutes
+    interval: 1m
+    input_series:
+      - series: node_filesystem_size_bytes{job="node_exporter",instance="fixture",mountpoint="/",fstype="ext4"}
+        values: "100+0x15"
+      - series: node_filesystem_avail_bytes{job="node_exporter",instance="fixture",mountpoint="/",fstype="ext4"}
+        values: "14+0x15"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="HostFilesystemLow",alertstate="firing"}) or vector(0)
+        eval_time: 9m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: count(ALERTS{alertname="HostFilesystemLow",alertstate="firing"}) or vector(0)
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+  - name: Root filesystem at 15 percent free does not alert
+    interval: 1m
+    input_series:
+      - series: node_filesystem_size_bytes{job="node_exporter",instance="fixture",mountpoint="/",fstype="ext4"}
+        values: "100+0x15"
+      - series: node_filesystem_avail_bytes{job="node_exporter",instance="fixture",mountpoint="/",fstype="ext4"}
+        values: "15+0x15"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HostFilesystemLow
+        exp_alerts: []
