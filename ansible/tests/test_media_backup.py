@@ -75,6 +75,8 @@ class MediaBackupTest(unittest.TestCase):
     def test_media_runbook_uses_guest_for_vm_and_service_terms(self):
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()
 
+        # Docker containers are distinct from the VM or LXC called a Guest.
+        runbook = runbook.replace("Docker containers", "").replace("Docker container", "")
         self.assertNotRegex(runbook, r"\bcontainers?\b")
 
     def test_exporter_streams_declared_data_but_not_secrets_or_media(self):

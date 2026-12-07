@@ -1,5 +1,9 @@
 import unittest
+from ipaddress import ip_address, ip_network
 from pathlib import Path
+
+from jinja2 import Environment, StrictUndefined
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,6 +147,35 @@ class MediaGuestTest(unittest.TestCase):
 
         self.assertIn('ipv4_address: "{{ media_service_seerr_ip }}"', compose)
         self.assertIn('subnet: "{{ media_service_docker_subnet }}"', compose)
+
+    def test_dynamic_address_pool_excludes_seerr_static_address(self):
+        variables = yaml.safe_load(
+            (ROOT / "roles/media_guest/defaults/main.yml").read_text()
+        )
+        variables.update(yaml.safe_load(
+            (ROOT / "inventories/homelab/host_vars/media-01.yml").read_text()
+        ))
+        variables["ansible_facts"] = {"getent_group": {"render": ["x", "109"]}}
+        template = (
+            ROOT / "roles/media_guest/templates/compose.yml.j2"
+        ).read_text()
+        compose = yaml.safe_load(
+            Environment(undefined=StrictUndefined).from_string(template).render(
+                variables
+            )
+        )
+        network = compose["networks"]["default"]["ipam"]["config"][0]
+        subnet = ip_network(network["subnet"])
+        self.assertIn("ip_range", network)
+        dynamic_pool = ip_network(network["ip_range"])
+        seerr_address = ip_address(
+            compose["services"]["seerr"]["networks"]["default"]["ipv4_address"]
+        )
+
+        self.assertEqual(str(seerr_address), "172.19.0.2")
+        self.assertIn(seerr_address, subnet)
+        self.assertTrue(dynamic_pool.subnet_of(subnet))
+        self.assertNotIn(seerr_address, dynamic_pool)
 
     def test_media_layout_keeps_import_paths_on_one_filesystem(self):
         defaults = (ROOT / "roles/media_library/defaults/main.yml").read_text()

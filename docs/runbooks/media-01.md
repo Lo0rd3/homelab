@@ -36,6 +36,82 @@ Do not create public DNS records, router port forwards, or public proxy routes
 for these names. Tailscale clients reach the same private proxy through the
 advertised `192.168.1.0/24` subnet route and split DNS.
 
+## Seerr Docker address collision recovery
+
+The `media_default` network uses subnet `172.19.0.0/16`. Seerr keeps
+`172.19.0.2` because the firewall permits that source address to reach the
+Sonarr and Radarr APIs. Dynamic allocations, including Jellyfin's address,
+use only `172.19.128.0/17`.
+
+Older networks without this dynamic pool can assign `172.19.0.2` to Jellyfin
+after a Guest reboot. Seerr then fails with `Address already in use`, and
+`https://requests.idios` returns HTTP 502. A Docker container restart does not
+update the existing network's address pool.
+
+Obtain approval before this recovery. It removes and recreates the `media`
+Docker containers and network and briefly interrupts Jellyfin playback and Seerr
+requests. It preserves the bind-mounted application data under `/var/lib/media`
+and the media files under `/srv/media`. Do not delete these directories, use
+volume-removal options, or prune Docker resources.
+
+1. Review the pending Media Service playbook changes and run its offline
+   checks. Confirm a recent usable Service backup and choose a maintenance
+   window that does not overlap the central backup or media retention runs.
+2. On `media-01`, inspect the network:
+
+   ```bash
+   sudo docker network inspect media_default \
+     --format 'IPAM={{json .IPAM.Config}} Containers={{json .Containers}}'
+   ```
+
+   Stop if any Docker container other than Jellyfin and Seerr is attached.
+   Investigate it before removing the network.
+3. On `media-01`, remove the affected Docker containers and network:
+
+   ```bash
+   sudo docker compose -f /opt/compose/media/compose.yml -p media down
+   sudo docker network ls --filter name='^media_default$'
+   ```
+
+   Confirm `media_default` is absent before proceeding. If Docker cannot remove
+   it, inspect the remaining attachments. Do not force-disconnect unknown
+   Docker containers.
+4. From the controller's `ansible/` directory, apply the corrected configuration:
+
+   ```bash
+   ansible-playbook playbooks/media.yml --limit media-01
+   ```
+
+   The playbook renders the restricted dynamic pool and recreates the network
+   and Docker containers. If it fails, keep the bind-mounted data intact,
+   resolve the reported error, and rerun the playbook. Do not start the old Compose
+   definition without the restricted pool.
+5. On `media-01`, verify Docker container health and network addresses:
+
+   ```bash
+   sudo docker compose -f /opt/compose/media/compose.yml -p media ps
+   sudo docker network inspect media_default \
+     --format 'IPAM={{json .IPAM.Config}} Containers={{json .Containers}}'
+   ```
+
+   Both Docker containers must be healthy. Confirm `IPRange` is `172.19.128.0/17`,
+   Seerr has `172.19.0.2`, and Jellyfin has a distinct address within the dynamic
+   pool.
+6. From a client with local certificate trust, verify the requests route:
+
+   ```bash
+   curl --silent --show-error --fail --location --max-time 10 \
+     --output /dev/null --write-out 'HTTP %{http_code}\n' \
+     https://requests.idios
+   ```
+
+   Require HTTP 200 and exit code zero. Confirm Jellyfin playback and Seerr's
+   Sonarr and Radarr integration tests pass.
+7. Obtain approval for a Guest reboot. After the reboot, repeat the Docker container
+   health checks, network inspection, and HTTPS, playback, and integration checks.
+   Do not consider the issue resolved until both Docker containers start with
+   distinct addresses after reboot.
+
 ## Operator-managed data and secrets
 
 Ansible creates these paths:

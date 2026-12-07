@@ -7,6 +7,8 @@ cadvisor_listen_address: 192.168.1.6
 
 # Give Seerr a stable source address for narrowly scoped access to the Arr APIs.
 media_service_docker_subnet: 172.19.0.0/16
+# Keep dynamically allocated addresses outside Seerr's fixed address.
+media_service_docker_ip_range: 172.19.128.0/17
 media_service_seerr_ip: 172.19.0.2
 media_service_seerr_api_ports:
   - 7878
