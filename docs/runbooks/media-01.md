@@ -11,7 +11,7 @@ provides the private HTTPS routes:
   `https://bazarr.idios`, and
   `https://qbittorrent.idios` for administration
 
-Terraform assigns VM ID 102, four virtual CPU cores, 8 GiB of RAM, a 32 GiB
+Terraform assigns VM ID 102, four virtual CPU cores, 12 GiB of RAM, a 32 GiB
 system disk, and a separate media disk on the Proxmox `media` datastore. The
 tracked Terraform example requests a 100 GiB media disk. This example allocation
 does not state the physical datastore capacity.

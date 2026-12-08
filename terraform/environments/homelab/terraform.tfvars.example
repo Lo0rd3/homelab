@@ -94,7 +94,7 @@ vms = {
     disk_datastore_id       = "local"
     bridge                  = "vmbr0"
     cpu_cores               = 4
-    memory_mb               = 8192
+    memory_mb               = 12288
     disk_size_gb            = 32
     media_disk = {
       # Example allocation. Set this to an approved value that fits the

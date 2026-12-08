@@ -14,7 +14,7 @@ class MediaGuestTerraformTest(unittest.TestCase):
         self.assertIn("vm_id                   = 102", example)
         self.assertIn('guest_name              = "media-01"', example)
         self.assertIn("cpu_cores               = 4", example)
-        self.assertIn("memory_mb               = 8192", example)
+        self.assertIn("memory_mb               = 12288", example)
         self.assertIn("disk_size_gb            = 32", example)
         self.assertIn('ipv4_address            = "192.168.1.6/24"', example)
         self.assertIn('datastore_id = "media"', example)
