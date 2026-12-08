@@ -1,7 +1,7 @@
 # Media Service
 
 `media-01` is a Debian 12 VM with Docker at `192.168.1.6`. It runs Jellyfin,
-Seerr, Sonarr, Radarr, Prowlarr, Bazarr, and qBittorrent. Byparr
+Seerr, Sonarr, Radarr, Prowlarr, Bazarr, qBittorrent, and cross-seed. Byparr
 solves Cloudflare challenges for Prowlarr and publishes no host port. Nginx
 provides the private HTTPS routes:
 
@@ -486,6 +486,118 @@ curl -I https://qbittorrent.idios
 All listed names must resolve to `192.168.1.3`. If resolution works but HTTPS trust
 fails, install the same public local certificate authority used by LAN clients.
 
+## Automatic cross-seeding
+
+The library Compose project runs cross-seed 6.13.9 when
+`media_library_cross_seed_enabled` is true. It uses only explicitly approved
+private Prowlarr indexers as destinations. Public downloads can supply matching
+files, but public indexers are not search destinations. Confirm each private
+tracker's automation rules before selecting it.
+
+cross-seed checks RSS every 30 minutes and searches up to 100 queries per indexer
+daily, with a 60-second delay between searches. The qBittorrent completion hook
+also submits each completed torrent for a search. These searches do not create
+new tracker listings. A matching torrent must already exist on the destination.
+
+The policy requires matching filenames and sizes. It disables partial matches,
+rechecks every injected torrent, and resumes only when no bytes are missing.
+It creates hardlinks below `/srv/media/downloads/cross-seeds` and uses the
+`cross-seed-link` category, separate from Sonarr and Radarr's download categories.
+Both Docker containers see the same `/data/downloads` path. cross-seed publishes
+no Guest port and has no DNS or reverse-proxy route.
+
+Hardlinks initially reuse the existing disk blocks. They retain those blocks
+after the original download or library file is deleted. Media retention does not
+remove cross-seeded torrents or these links. Check free disk space and each
+tracker's ratio and minimum seed time before removing a cross-seeded torrent
+and its linked data through qBittorrent. Do not delete the whole link directory.
+cross-seed does not enforce tracker obligations or clean orphaned links.
+
+### Provision and deploy
+
+Obtain approval for these live steps. Keep tracker choices and credentials
+outside tracked configuration.
+
+1. Supply `/etc/media/cross-seed-auth.json` on the Guest as a root-owned regular
+   file with mode `0600`. Its JSON object has `username` and `password` strings
+   for the existing qBittorrent account. Do not reset the password, enable an
+   authentication bypass, or store this file in Git. Stable cross-seed uses
+   username/password login even when the Arr applications use a qBittorrent API
+   key. Supply `/etc/media/secrets.env` and configure Prowlarr first.
+2. Enable `media_library_cross_seed_enabled` in the Guest variables. Prepare
+   application files without updating running Docker containers:
+
+   ```bash
+   cd ansible
+   ansible-playbook playbooks/media-applications.yml --limit media-01 \
+     -e '{"media_library_deploy": false, "media_guest_deploy": false}'
+   ```
+
+3. On the Guest, run the installed setup command with one `--indexer-id` argument
+   for each approved private indexer. Get the IDs from Prowlarr's indexer API.
+   Substitute real IDs for the placeholders:
+
+   ```bash
+   sudo /usr/local/libexec/homelab-cross-seed-setup \
+     --indexer-id <first-private-id> --indexer-id <second-private-id>
+   ```
+
+   The command verifies the login and rejects public, disabled, or unsearchable
+   indexers. It writes `/etc/media/cross-seed-runtime.json` as root with the
+   application group and mode `0640`. Only cross-seed mounts it, read-only.
+   It also writes `/srv/media-config/qbittorrent/cross-seed-webhook.curl` as the
+   application user with mode `0600`. Neither command output nor the completion
+   command contains the secret values. An unrelated completion hook blocks
+   setup rather than being overwritten.
+4. From the controller's `ansible/` directory, deploy the application changes:
+
+   ```bash
+   ansible-playbook playbooks/media-applications.yml --limit media-01
+   ```
+
+   The library role starts cross-seed, then configures and verifies the
+   qBittorrent completion hook. It leaves authentication and seeding limits
+   unchanged. The callback reads its API key from the protected curl file.
+5. Update the Media Service's installed backup exporter with the current
+   `backup_source_export_media_sources` before the next central backup. Follow
+   the existing backup-source deployment procedure. The new source is
+   `/srv/media-config/cross-seed`; the library Compose project already stops
+   cross-seed before the exporter copies its database.
+6. On the Guest, verify health without printing secrets:
+
+   ```bash
+   sudo docker compose -f /opt/compose/media-library/compose.yml \
+     -p media-library ps cross-seed
+   sudo docker compose -f /opt/compose/media-library/compose.yml \
+     -p media-library exec -T cross-seed node -e \
+     "fetch('http://127.0.0.1:2468/api/ping').then(r=>process.exit(r.ok?0:1))"
+   ```
+
+   Confirm that cross-seed reports both selected indexers and an authenticated
+   qBittorrent connection. Treat logs as sensitive. Do not paste raw logs or
+   authenticated URLs into Git or chat. A healthy daemon does not prove that a
+   matching torrent exists or that another peer has downloaded from it.
+
+After changing credentials or indexer selection, rerun setup with the approved
+IDs, recreate cross-seed to pick up the replaced secret bind mount, then rerun
+the setup command with `--configure-hook`. Preserve cross-seed's database and
+torrent cache. Deleting them causes repeated tracker requests.
+
+If Prowlarr temporarily disables an indexer after failures, cross-seed cannot
+use it even when its configuration is valid. Respect the backoff. Check Prowlarr
+health and the tracker's rules before testing again. Do not clear cross-seed's
+database or force repeated searches to bypass a tracker limit.
+
+To disable cross-seed, first disable its completion hook in qBittorrent's
+download settings. Then set `media_library_cross_seed_enabled` to false and
+apply the application playbook. Keep its configuration and linked torrents
+until tracker obligations permit removing them.
+
+During a Rebuild, restore `/srv/media-config/cross-seed` with the other application
+configuration. Supply the root-only login separately and regenerate the runtime
+integration file before starting the library project. Run the setup command
+again to refresh the backed-up curl configuration and completion hook.
+
 ## Automated backup
 
 The central daily timer collects `media-01` into the encrypted Restic
@@ -508,10 +620,10 @@ list includes:
   request history
 - `/srv/media-config/sonarr`, `/srv/media-config/radarr`,
   `/srv/media-config/prowlarr`, `/srv/media-config/bazarr`,
-  and `/srv/media-config/qbittorrent`, including
+  `/srv/media-config/qbittorrent`, and `/srv/media-config/cross-seed`, including
   application configuration and databases
 
-The exporter stops the library-services project before collecting those five
+The exporter stops the library-services project before collecting those six
 configuration directories. Use `sqlite` mode for one live SQLite
 database or `sqlite_directory` for a directory that contains only SQLite
 databases. Both modes use SQLite's online backup command. File and directory
@@ -520,13 +632,14 @@ formats. The request-history source includes Seerr's database. Record monitored
 series and films as Operator-managed data before a Rebuild. Byparr is stateless
 and adds no backup source.
 
-The exporter rejects `/etc/media/secrets.env`, `/srv/media`,
+The exporter rejects `/etc/media/secrets.env`, `/etc/media/cross-seed-auth.json`,
+`/etc/media/cross-seed-runtime.json`, `/srv/media`,
 `/var/lib/media/jellyfin/cache`, and any path below them as a source. The
 Service backup therefore contains no separately supplied runtime API secrets,
 replaceable media files, or Jellyfin cache files. Application login and
 integration credentials stored inside application configuration are included
 in the encrypted Service backup. Supply `/etc/media/secrets.env` separately
-after a Rebuild.
+after a Rebuild. Regenerate cross-seed's external integration secrets separately.
 
 ### Offline application data coverage
 
@@ -628,7 +741,9 @@ Before a Restore:
 
 1. Rebuild `media-01` with Terraform and Ansible.
 2. Provide `/etc/media/secrets.env` through the approved external secret
-   process. Do not copy it from a snapshot.
+   process. Do not copy it from a snapshot. Supply the root-only qBittorrent
+   login and regenerate the runtime cross-seed integration file through the
+   cross-seed setup command after restoring the application configuration.
 3. Identify the intended Restic snapshot and confirm that the replacement
    Guest has enough system-disk space for the restored configuration and data.
 4. Stop both Media Service Compose projects:
@@ -672,7 +787,8 @@ sqlite3 <restored-database> 'PRAGMA foreign_key_check;'
 `PRAGMA integrity_check` must return only `ok`.
 `PRAGMA foreign_key_check` must return no rows.
 
-Start the Media Service:
+Before starting the library project, complete cross-seed's external credential
+provisioning above. Then start the Media Service:
 
 ```bash
 sudo docker compose -f /opt/compose/media/compose.yml -p media up -d

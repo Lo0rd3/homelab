@@ -49,7 +49,7 @@ class MediaBackupTest(unittest.TestCase):
         sources = media_vars.split("backup_source_export_media_sources:", 1)[1]
         self.assertIn("source_path: /var/lib/media/jellyfin/config", sources)
         self.assertIn("source_path: /var/lib/media/seerr/config", sources)
-        for service in ("sonarr", "radarr", "prowlarr", "bazarr", "qbittorrent"):
+        for service in ("sonarr", "radarr", "prowlarr", "bazarr", "qbittorrent", "cross-seed"):
             self.assertIn(f"source_path: /srv/media-config/{service}", sources)
         self.assertIn("source_path: /opt/compose/media-library/compose.yml", sources)
         self.assertNotIn("source_path: /srv/media\n", sources)
@@ -61,7 +61,7 @@ class MediaBackupTest(unittest.TestCase):
         ).read_text()
 
         for service in (
-            "sonarr", "radarr", "prowlarr", "bazarr", "qbittorrent"
+            "sonarr", "radarr", "prowlarr", "bazarr", "qbittorrent", "cross-seed"
         ):
             self.assertIn(f"source_path: /srv/media-config/{service}", media_vars)
             self.assertRegex(
@@ -243,7 +243,11 @@ class MediaBackupTest(unittest.TestCase):
         self.assertIn("JELLYFIN_API_KEY=<Jellyfin API key>", runbook)
         self.assertIn("root:root", runbook)
         self.assertIn("all three keys", runbook)
-        self.assertIn("Sonarr, Radarr, Prowlarr, Bazarr, and qBittorrent", runbook)
+        for service in ("Sonarr", "Radarr", "Prowlarr", "Bazarr", "qBittorrent", "cross-seed"):
+            self.assertIn(service, runbook)
+        self.assertIn("/srv/media-config/cross-seed", runbook)
+        self.assertIn("/etc/media/cross-seed-auth.json", runbook)
+        self.assertIn("regenerate the runtime", runbook)
 
 
 if __name__ == "__main__":

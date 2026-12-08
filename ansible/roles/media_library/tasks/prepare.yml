@@ -10,6 +10,9 @@
       - ansible_facts['distribution_major_version'] == '12'
       - media_library_deploy is boolean
       - media_library_require_data_mount is boolean
+      - media_library_cross_seed_enabled is boolean
+      - media_library_cross_seed_runtime_file is match('^/')
+      - media_library_cross_seed_setup_path is match('^/')
       - media_library_compose_directory is match('^/')
       - media_library_compose_path is match('^/')
       - media_library_runtime_secret_file is match('^/')
@@ -24,6 +27,7 @@
       - media_library_bazarr_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_library_qbittorrent_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_library_byparr_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
+      - media_library_cross_seed_image is match('^[a-z0-9][a-z0-9._/-]*:v?[0-9][A-Za-z0-9._-]*$')
       - media_service_docker_subnet == '172.19.0.0/16'
       - media_service_seerr_ip == '172.19.0.2'
       - media_service_seerr_api_ports == [7878, 8989]
@@ -116,6 +120,34 @@
     group: root
     mode: '0640'
 
+- name: Create protected cross-seed configuration directory
+  ansible.builtin.file:
+    path: "{{ media_library_config_root }}/cross-seed"
+    state: directory
+    owner: "{{ media_library_uid }}"
+    group: "{{ media_library_gid }}"
+    mode: '0700'
+  when: media_library_cross_seed_enabled
+
+- name: Create cross-seed hardlink directory on the download filesystem
+  ansible.builtin.file:
+    path: "{{ media_library_data_root }}/downloads/cross-seeds"
+    state: directory
+    owner: "{{ media_library_uid }}"
+    group: "{{ media_library_gid }}"
+    mode: '0775'
+  when: media_library_cross_seed_enabled
+
+- name: Render conservative cross-seed policy without integration secrets
+  ansible.builtin.template:
+    src: cross-seed-config.js.j2
+    dest: "{{ media_library_config_root }}/cross-seed/config.js"
+    owner: "{{ media_library_uid }}"
+    group: "{{ media_library_gid }}"
+    mode: '0600'
+  register: media_library_cross_seed_policy
+  when: media_library_cross_seed_enabled
+
 - name: Link Compose interpolation to the protected runtime secret file
   ansible.builtin.file:
     src: "{{ media_library_runtime_secret_file }}"
@@ -140,6 +172,37 @@
     owner: root
     group: root
     mode: '0750'
+
+- name: Install cross-seed integration setup command
+  ansible.builtin.template:
+    src: cross-seed-setup.py.j2
+    dest: "{{ media_library_cross_seed_setup_path }}"
+    owner: root
+    group: root
+    mode: '0750'
+  when: media_library_cross_seed_enabled
+
+- name: Inspect external cross-seed integration secrets
+  ansible.builtin.stat:
+    path: "{{ media_library_cross_seed_runtime_file }}"
+  register: media_library_cross_seed_runtime_stat
+  when: media_library_cross_seed_enabled and media_library_deploy
+
+- name: Require protected cross-seed integration secrets
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Provision cross-seed integration secrets outside Git with the cross-seed
+      setup command before deployment. Require root ownership, the application
+      group, and mode 0640.
+    that:
+      - media_library_cross_seed_runtime_stat.stat.exists
+      - media_library_cross_seed_runtime_stat.stat.isreg
+      - not media_library_cross_seed_runtime_stat.stat.islnk
+      - media_library_cross_seed_runtime_stat.stat.uid == 0
+      - media_library_cross_seed_runtime_stat.stat.gid == media_library_gid | int
+      - media_library_cross_seed_runtime_stat.stat.mode == '0640'
+  when: media_library_cross_seed_enabled and media_library_deploy
 
 - name: Inspect Media Service runtime secret file
   ansible.builtin.stat:

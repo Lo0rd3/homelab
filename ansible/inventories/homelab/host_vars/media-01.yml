@@ -1,5 +1,6 @@
 ---
 ansible_user: debian
+media_library_cross_seed_enabled: true
 node_exporter_web_listen_host: 0.0.0.0
 node_exporter_extra_flags:
   - --collector.textfile.directory=/var/lib/node_exporter/textfile_collector
@@ -24,12 +25,16 @@ backup_source_export_target_name: media-01
 backup_source_export_media_enabled: true
 backup_source_export_media_excluded_paths:
   - /etc/media/secrets.env
+  - /etc/media/cross-seed-auth.json
+  - /etc/media/cross-seed-runtime.json
   - /srv/media
   - /var/lib/media/jellyfin/cache
 
 # Offline Compose coverage checks require a reason for every exclusion.
 backup_source_export_media_exclusion_reasons:
   /etc/media/secrets.env: External secrets must be supplied separately during a Rebuild.
+  /etc/media/cross-seed-auth.json: Supply the qBittorrent login separately during a Rebuild.
+  /etc/media/cross-seed-runtime.json: Regenerate the external cross-seed integration secrets during a Rebuild.
   /srv/media: Media files and downloads are replaceable and excluded from the Service backup.
   /var/lib/media/jellyfin/cache: Jellyfin recreates its cache after a Rebuild.
 
@@ -92,6 +97,12 @@ backup_source_export_media_sources:
     exclude_paths: []
   - source_path: /srv/media-config/qbittorrent
     relative_path: qbittorrent/config
+    category: database
+    mode: directory
+    required: true
+    exclude_paths: []
+  - source_path: /srv/media-config/cross-seed
+    relative_path: cross-seed/config
     category: database
     mode: directory
     required: true

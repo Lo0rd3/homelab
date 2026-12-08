@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Provision external cross-seed secrets and its qBittorrent completion hook."""
+
+import argparse
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import secrets
+import stat
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+
+ADDRESS = "{{ media_library_listen_address }}"
+CONFIG_ROOT = Path("{{ media_library_config_root }}")
+SECRET_FILE = Path("{{ media_library_runtime_secret_file }}")
+RUNTIME_FILE = Path("{{ media_library_cross_seed_runtime_file }}")
+AUTH_FILE = RUNTIME_FILE.parent / "cross-seed-auth.json"
+GID = {{ media_library_gid }}
+UID = {{ media_library_uid }}
+HOOK = (
+    'curl --fail --silent --show-error --max-time 30 '
+    '--config /config/cross-seed-webhook.curl '
+    '--data-urlencode "infoHash=%I" --data "includeSingleEpisodes=true"'
+)
+
+
+def atomic_write(path, contents, uid, gid, mode):
+    """Replace only a regular destination and never follow a destination link."""
+    path = Path(path)
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("Unsafe secret destination")
+    fd, temporary = tempfile.mkstemp(prefix=".cross-seed-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            os.fchown(output.fileno(), uid, gid)
+            os.fchmod(output.fileno(), mode)
+            output.write(contents)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def build_runtime(indexers, selected_ids, api_keys, auth, api_key):
+    selected_ids = list(dict.fromkeys(selected_ids))
+    if not selected_ids:
+        raise ValueError("Select at least one approved private indexer")
+    by_id = {item["id"]: item for item in indexers}
+    for selected_id in selected_ids:
+        item = by_id.get(selected_id, {})
+        if not (
+            item.get("enable")
+            and item.get("protocol") == "torrent"
+            and item.get("privacy") == "private"
+            and item.get("supportsSearch")
+        ):
+            raise ValueError("Selected indexer must be enabled, private, and searchable")
+    if not auth.get("username") or not auth.get("password"):
+        raise ValueError("The protected qBittorrent login is incomplete")
+    username = urllib.parse.quote(auth["username"], safe="")
+    password = urllib.parse.quote(auth["password"], safe="")
+    prowlarr_key = urllib.parse.quote(api_keys["PROWLARR_API_KEY"], safe="")
+    return {
+        "apiKey": api_key,
+        "torznab": [
+            f"http://prowlarr:9696/{indexer_id}/api?apikey={prowlarr_key}"
+            for indexer_id in selected_ids
+        ],
+        "torrentClients": [
+            f"qbittorrent:http://{username}:{password}@qbittorrent:8080"
+        ],
+        "sonarr": [f"http://sonarr:8989/?apikey={api_keys['SONARR_API_KEY']}"],
+        "radarr": [f"http://radarr:7878/?apikey={api_keys['RADARR_API_KEY']}"],
+    }
+
+
+def login(auth):
+    cookie_jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPCookieProcessor(cookie_jar),
+    )
+    base = f"http://{ADDRESS}:{{ media_library_qbittorrent_port }}/api/v2"
+    headers = {"Host": "qbittorrent:8080"}
+    request = urllib.request.Request(
+        base + "/auth/login",
+        headers=headers,
+        data=urllib.parse.urlencode(auth).encode(),
+    )
+    with opener.open(request, timeout=15) as response:
+        response.read()
+    if not list(cookie_jar):
+        raise ValueError("qBittorrent did not create an authenticated session")
+
+    def request(path, values=None):
+        data = None if values is None else urllib.parse.urlencode(values).encode()
+        with opener.open(
+            urllib.request.Request(base + path, headers=headers, data=data),
+            timeout=15,
+        ) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else None
+
+    return request
+
+
+def configure_hook(request):
+    current = request("/app/preferences")
+    if current.get("autorun_program") not in ("", None, HOOK):
+        raise ValueError("An existing completion hook requires manual integration")
+    request("/app/setPreferences", {
+        "json": json.dumps({"autorun_enabled": True, "autorun_program": HOOK}),
+    })
+    current = request("/app/preferences")
+    if not current.get("autorun_enabled") or current.get("autorun_program") != HOOK:
+        raise ValueError("qBittorrent did not retain the completion hook")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--indexer-id", action="append", type=int)
+    parser.add_argument("--configure-hook", action="store_true")
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("Run as root")
+    auth_stat = AUTH_FILE.lstat()
+    if not (
+        stat.S_ISREG(auth_stat.st_mode)
+        and auth_stat.st_uid == 0
+        and stat.S_IMODE(auth_stat.st_mode) == 0o600
+    ):
+        raise ValueError("Require root-owned mode-0600 qBittorrent credentials")
+    auth = json.loads(AUTH_FILE.read_text())
+    request = login(auth)
+    if args.configure_hook:
+        if not RUNTIME_FILE.is_file():
+            raise ValueError("Provision integration secrets before the hook")
+        configure_hook(request)
+        print("Verified qBittorrent completion hook.")
+        return
+    if not args.indexer_id:
+        parser.error("Provide --indexer-id for each approved private indexer")
+    # Refuse to replace an unrelated hook before writing any integration files.
+    if request("/app/preferences").get("autorun_program") not in ("", None, HOOK):
+        raise ValueError("An existing completion hook requires manual integration")
+    api_keys = {}
+    for line in SECRET_FILE.read_text().splitlines():
+        if line.strip() and not line.lstrip().startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            api_keys[key.strip()] = value.strip()
+    api_keys["PROWLARR_API_KEY"] = ET.parse(
+        CONFIG_ROOT / "prowlarr/config.xml"
+    ).findtext("ApiKey")
+    if not all(api_keys.get(name) for name in (
+        "PROWLARR_API_KEY", "SONARR_API_KEY", "RADARR_API_KEY"
+    )):
+        raise ValueError("Required integration API keys are missing")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(urllib.request.Request(
+        f"http://{ADDRESS}:{{ media_library_prowlarr_port }}/api/v1/indexer",
+        headers={"X-Api-Key": api_keys["PROWLARR_API_KEY"]},
+    ), timeout=15) as response:
+        indexers = json.load(response)
+    api_key = (
+        json.loads(RUNTIME_FILE.read_text())["apiKey"]
+        if RUNTIME_FILE.exists() else secrets.token_hex(32)
+    )
+    runtime = build_runtime(indexers, args.indexer_id, api_keys, auth, api_key)
+    atomic_write(RUNTIME_FILE, json.dumps(runtime) + "\n", 0, GID, 0o640)
+    curl_config = (
+        'url = "http://cross-seed:2468/api/webhook"\n'
+        f'header = "X-Api-Key: {api_key}"\n'
+    )
+    atomic_write(CONFIG_ROOT / "qbittorrent/cross-seed-webhook.curl",
+                 curl_config, UID, GID, 0o600)
+    print("Provisioned cross-seed secrets for the selected private indexers.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        # Exceptions can contain authenticated URLs. Never print their messages.
+        print("Cross-seed setup failed: " + type(error).__name__
+              + ". No secret values were printed.", file=sys.stderr)
+        sys.exit(1)

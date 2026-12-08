@@ -100,6 +100,30 @@ services:
       - {{ media_library_config_root }}/qbittorrent:/config
       - {{ media_library_data_root }}/downloads:/data/downloads
 
+{% if media_library_cross_seed_enabled %}
+  cross-seed:
+    image: {{ media_library_cross_seed_image }}
+    user: "{{ media_library_uid }}:{{ media_library_gid }}"
+    restart: unless-stopped
+    command: daemon
+    environment:
+      TZ: "{{ media_library_timezone }}"
+    volumes:
+      - {{ media_library_config_root }}/cross-seed:/config
+      - {{ media_library_data_root }}/downloads:/data/downloads
+      - {{ media_library_cross_seed_runtime_file }}:/run/secrets/cross-seed.json:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2468/api/ping').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 2m
+      retries: 3
+{% endif %}
+
 networks:
   default:
   byparr:

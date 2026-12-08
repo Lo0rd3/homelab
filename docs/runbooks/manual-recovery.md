@@ -33,6 +33,7 @@ proved by a full live recovery exercise.
 | Proxy | Local `idios.crt` and `idios.key` | Other TLS material unless handled by ACME/DuckDNS. |
 | Vaultwarden | Quiesced `/opt/vaultwarden/data` archive | `/etc/vaultwarden/secrets.env`. |
 | Monitoring | Grafana admin-password file | Prometheus, Grafana, and Alertmanager application data. |
+| Media | Application configuration, databases, and request history, including cross-seed | Media files, `/etc/media/secrets.env`, and external cross-seed login and runtime secrets. Follow [Media Service recovery](media-01.md#restore-prerequisites). |
 | Tailscale | Nothing | Node enrollment, auth key, and admin approvals. |
 
 ## Prerequisites checklist
@@ -52,6 +53,9 @@ Git:
 - [ ] Untracked repository-root `.env` values `ADGUARD_ADMIN_USERNAME` and
   `ADGUARD_ADMIN_PASSWORD` when managed AdGuard DNS rewrites are configured.
 - [ ] Vaultwarden `/etc/vaultwarden/secrets.env`.
+- [ ] Media `/etc/media/secrets.env` and the root-only qBittorrent login for
+  cross-seed. Regenerate cross-seed's runtime integration file after restoring
+  application configuration and before starting the library Compose project.
 - [ ] A new Tailscale auth key in the protected external extra-vars file and
   access to the Tailscale admin console.
 - [ ] DuckDNS/TLS inputs if proxy certificates must be reissued instead of
