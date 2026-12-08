@@ -8,6 +8,7 @@ import unittest
 from jinja2 import Environment, StrictUndefined
 import yaml
 
+import test_autobrr_admission as admission
 from test_media_applications import selected_tasks
 
 
@@ -112,6 +113,60 @@ class AutobrrConfigurationTest(unittest.TestCase):
         self.assertIn("flock -x 9", exporter)
         self.assertLess(exporter.index("flock -x 9"),
                         exporter.index('docker compose -f "$library_compose_path" -p "$library_compose_project" stop'))
+
+
+class AutobrrPolicyEnforcementTest(admission.AdmissionFixture):
+    def setUp(self):
+        super().setUp()
+        self.policy = json.loads(render("autobrr-filter-policy.json.j2", variables()))
+        self.ready()
+
+    def test_rendered_release_maximum_matches_admission_boundary(self):
+        maximum = self.policy["maximum_bytes"]
+        result = self.run_command("check", {**self.candidate, "size": maximum + 1})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["reason"], "release-too-large")
+        result = self.run_command("check", {**self.candidate, "size": maximum})
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["reserved_bytes"], maximum)
+
+    def test_rendered_ceiling_matches_admission_boundary(self):
+        size = self.policy["maximum_bytes"] // 2
+        self.torrents = [self.torrent(
+            size=self.policy["admission_ceiling_bytes"] - size)]
+        result = self.run_command("check", {**self.candidate, "size": size + 1})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["reason"], "budget-exhausted")
+        result = self.run_command("check", {**self.candidate, "size": size})
+        self.assertEqual(result.returncode, 0, result.stdout)
+        decision = json.loads(result.stdout)
+        self.assertEqual(decision["committed_bytes"] + decision["reserved_bytes"],
+                         self.policy["admission_ceiling_bytes"])
+
+    def test_rendered_headroom_matches_admission_boundary(self):
+        size = self.policy["maximum_bytes"]
+        remaining = size * 2
+        self.torrents = [self.torrent(size=remaining, left=remaining)]
+        self.free_bytes = self.policy["physical_headroom_bytes"] + remaining + size - 1
+        result = self.run_command("check", {**self.candidate, "size": size})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["reason"], "physical-headroom")
+        self.free_bytes += 1
+        result = self.run_command("check", {**self.candidate, "size": size})
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_rendered_category_and_save_path_match_inventory_ownership(self):
+        size = self.policy["maximum_bytes"]
+        torrent = {**self.torrent(size=size), "category": self.policy["category"],
+                   "save_path": self.policy["save_path"]}
+        self.torrents = [torrent]
+        result = self.run_command("status")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["committed_bytes"], size)
+        self.torrents = [{**torrent, "category": "unrelated-category"}]
+        result = self.run_command("status")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["reason"], "unknown-payload-ownership")
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMMAND = ROOT / "roles/media_library/files/autobrr-admission.py"
 
 
-class AdmissionTest(unittest.TestCase):
+class AdmissionFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -111,17 +111,6 @@ class AdmissionTest(unittest.TestCase):
             text=True, capture_output=True,
         )
 
-    def test_initialization_and_observation_cannot_authorize_downloads(self):
-        result = self.run_command("init")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotEqual(self.run_command("check", self.candidate).returncode, 0)
-        self.assertEqual(self.run_command("observe").returncode, 0)
-        self.assertEqual(self.run_command("reconcile", None, "--confirm-inventory").returncode, 0)
-        result = self.run_command("activate", None, "--confirm-policy")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("observation", result.stdout)
-        self.assertNotIn("do-not-print-this-password", result.stdout + result.stderr)
-
     def ready(self):
         for command, args in (
             ("init", ()),
@@ -137,6 +126,19 @@ class AdmissionTest(unittest.TestCase):
             "save_path": "/data/downloads/autobrr-ratio",
             "total_size": size, "amount_left": left, "added_on": 946684800,
         }
+
+
+class AdmissionTest(AdmissionFixture):
+    def test_initialization_and_observation_cannot_authorize_downloads(self):
+        result = self.run_command("init")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotEqual(self.run_command("check", self.candidate).returncode, 0)
+        self.assertEqual(self.run_command("observe").returncode, 0)
+        self.assertEqual(self.run_command("reconcile", None, "--confirm-inventory").returncode, 0)
+        result = self.run_command("activate", None, "--confirm-policy")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("observation", result.stdout)
+        self.assertNotIn("do-not-print-this-password", result.stdout + result.stderr)
 
     def test_exact_decimal_budget_and_size_boundary_and_duplicate_rejection(self):
         self.ready()
