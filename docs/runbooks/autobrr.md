@@ -87,6 +87,15 @@ With `media_library_autobrr_proxy_enabled: true`, the UI binds to
 and `192.168.1.3/32` to this port, then drops other sources.
 DOCKER-USER does not protect a host-network listener.
 The application playbook applies this firewall before restarting autobrr.
+The firewall replaces only `MEDIA-AUTOBRR-INGRESS` in one filter-table transaction
+with `iptables-restore --wait --noflush`. The installed UI restriction remains
+effective until COMMIT publishes the complete replacement. Preparation failure
+leaves the previous rules intact. A failed firewall command stops the application
+update without publishing an empty or partial UI chain. Other chains and table policies
+remain unchanged by this transaction.
+On first installation, the script adds the INPUT jump only after the complete
+restriction commits. autobrr must remain on localhost until the firewall step
+succeeds. The application playbook preserves this order before enabling LAN access.
 Host networking removes Docker network isolation for outbound access.
 
 After separate approval for each command, apply from `ansible/` in this order:

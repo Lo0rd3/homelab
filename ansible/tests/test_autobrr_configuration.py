@@ -111,11 +111,11 @@ class AutobrrConfigurationTest(unittest.TestCase):
         firewall = Environment(undefined=StrictUndefined).from_string(template).render(values)
         unit = (guest_role / "templates/media-proxy-firewall.service.j2").read_text()
         self.assertIn("Before=docker.service", unit)
-        self.assertIn("iptables -I INPUT 1 -j MEDIA-AUTOBRR-INGRESS", firewall)
-        local = "iptables -A MEDIA-AUTOBRR-INGRESS -i lo -p tcp --dport 7474 -j ACCEPT"
-        proxy = ("iptables -A MEDIA-AUTOBRR-INGRESS -p tcp -s 192.168.1.3/32 "
+        self.assertIn("iptables --wait -I INPUT 1 -j MEDIA-AUTOBRR-INGRESS", firewall)
+        local = "-A MEDIA-AUTOBRR-INGRESS -i lo -p tcp --dport 7474 -j ACCEPT"
+        proxy = ("-A MEDIA-AUTOBRR-INGRESS -p tcp -s 192.168.1.3/32 "
                  "-d 192.168.1.6/32 --dport 7474 -j ACCEPT")
-        deny = "iptables -A MEDIA-AUTOBRR-INGRESS -p tcp --dport 7474 -j DROP"
+        deny = "-A MEDIA-AUTOBRR-INGRESS -p tcp --dport 7474 -j DROP"
         self.assertIn(local, firewall)
         self.assertIn(proxy, firewall)
         self.assertLess(firewall.index(local), firewall.index(deny))
