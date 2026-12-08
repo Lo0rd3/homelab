@@ -33,7 +33,7 @@ proved by a full live recovery exercise.
 | Proxy | Local `idios.crt` and `idios.key` | Other TLS material unless handled by ACME/DuckDNS. |
 | Vaultwarden | Quiesced `/opt/vaultwarden/data` archive | `/etc/vaultwarden/secrets.env`. |
 | Monitoring | Grafana admin-password file | Prometheus, Grafana, and Alertmanager application data. |
-| Media | Application configuration, databases, and request history, including cross-seed | Media files, `/etc/media/secrets.env`, and external cross-seed login and runtime secrets. Follow [Media Service recovery](media-01.md#restore-prerequisites). |
+| Media | Application configuration, databases, request history, cross-seed, and optional autobrr admission history | Media files, `/etc/media/secrets.env`, and external integration credentials. Follow [Media Service recovery](media-01.md#restore-prerequisites) and [autobrr reconciliation](autobrr.md#service-backup-and-restore). |
 | Tailscale | Nothing | Node enrollment, auth key, and admin approvals. |
 
 ## Prerequisites checklist

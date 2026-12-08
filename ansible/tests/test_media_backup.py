@@ -1,4 +1,5 @@
 import io
+import fcntl
 import json
 import os
 import sqlite3
@@ -86,11 +87,12 @@ class MediaBackupTest(unittest.TestCase):
             settings = root / "settings"
             databases = root / "databases"
             history = root / "request-history"
+            admission = root / "admission"
             media = root / "media"
             export_root = root / "exports"
             command_log = root / "commands.log"
             fake_bin = root / "bin"
-            for path in (compose, settings, databases, history, media, export_root):
+            for path in (compose, settings, databases, history, admission, media, export_root):
                 path.mkdir()
             fake_bin.mkdir()
             for command_name in ("docker", "curl"):
@@ -106,6 +108,8 @@ class MediaBackupTest(unittest.TestCase):
             secret = settings / "secrets.env"
             secret.write_text("TOKEN=do-not-back-up\n")
             (history / "requests.json").write_text('{"requests": []}\n')
+            (admission / "lock").touch(mode=0o600)
+            (admission / "reservation.json").write_text('{"reserved_bytes": 1000000000}\n')
             (media / "movie.mkv").write_text("replaceable media")
             database = databases / "requests.sqlite3"
             with sqlite3.connect(database) as connection:
@@ -115,6 +119,7 @@ class MediaBackupTest(unittest.TestCase):
             variables = {
                 "backup_source_export_export_root": str(export_root),
                 "backup_source_export_target_name": "media-01",
+                "backup_source_export_media_admission_directory": str(admission),
                 "backup_source_export_media_compose_path": str(
                     compose / "compose.yml"
                 ),
@@ -149,6 +154,14 @@ class MediaBackupTest(unittest.TestCase):
                         "relative_path": "databases",
                         "category": "database",
                         "mode": "sqlite_directory",
+                        "required": True,
+                        "exclude_paths": [],
+                    },
+                    {
+                        "source_path": str(admission),
+                        "relative_path": "autobrr/admission",
+                        "category": "database",
+                        "mode": "directory",
                         "required": True,
                         "exclude_paths": [],
                     },
@@ -204,9 +217,8 @@ class MediaBackupTest(unittest.TestCase):
                 stderr=subprocess.PIPE,
             )
 
-            result = subprocess.run(
+            process = subprocess.Popen(
                 [str(command)],
-                check=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env={
@@ -214,7 +226,9 @@ class MediaBackupTest(unittest.TestCase):
                     "PATH": f"{fake_bin}:{os.environ['PATH']}",
                 },
             )
-            with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
+            result_stdout, result_stderr = process.communicate(timeout=10)
+            self.assertEqual(process.returncode, 0, result_stderr)
+            with tarfile.open(fileobj=io.BytesIO(result_stdout)) as archive:
                 members = {
                     member.name.removeprefix("./")
                     for member in archive.getmembers()
@@ -223,6 +237,7 @@ class MediaBackupTest(unittest.TestCase):
                 self.assertIn("configuration/settings/preferences.yml", members)
                 self.assertIn("databases/requests.sqlite3", members)
                 self.assertIn("request-history/requests.json", members)
+                self.assertIn("autobrr/admission/reservation.json", members)
                 self.assertNotIn("configuration/settings/secrets.env", members)
                 self.assertFalse(any("movie.mkv" in member for member in members))
             commands = command_log.read_text()
@@ -230,6 +245,23 @@ class MediaBackupTest(unittest.TestCase):
             self.assertEqual(commands.count(" stop"), 2)
             self.assertEqual(commands.count(" up -d"), 2)
             self.assertEqual(commands.count("curl "), 2)
+
+            # A second export cannot stop the applications or copy admission
+            # data while a decision holds the same serialization lock.
+            with (admission / "lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                process = subprocess.Popen(
+                    [str(command)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    env={**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"},
+                )
+                try:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        process.communicate(timeout=0.2)
+                    self.assertEqual(command_log.read_text(), commands)
+                finally:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                    _, stderr = process.communicate(timeout=10)
+            self.assertEqual(process.returncode, 0, stderr)
 
     def test_runbook_documents_restore_prerequisites_and_validation(self):
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()

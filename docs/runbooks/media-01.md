@@ -486,6 +486,15 @@ curl -I https://qbittorrent.idios
 All listed names must resolve to `192.168.1.3`. If resolution works but HTTPS trust
 fails, install the same public local certificate authority used by LAN clients.
 
+## Guarded freeleech automation
+
+Optional autobrr configuration is disabled by default. Follow
+[guarded autobrr admissions](autobrr.md) for digest preparation, private
+administration, Test-only observation, storage reservations, seed-policy
+verification, and Restore reconciliation. Enabling the Docker container never
+activates downloads. Ratio downloads remain outside the libraries and Media
+retention.
+
 ## Automatic cross-seeding
 
 The library Compose project runs cross-seed 6.13.9 when

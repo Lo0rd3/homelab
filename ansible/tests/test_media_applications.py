@@ -69,7 +69,7 @@ class MediaApplicationsTest(unittest.TestCase):
                    if "community.docker.docker_compose_v2" in task]
         configs = [i for i, task in enumerate(tasks)
                    if "config" in task.get("ansible.builtin.command", {}).get("argv", [])]
-        self.assertEqual(len(updates), 3)
+        self.assertEqual(len(updates), 4)
         self.assertEqual(len(configs), 2)
         self.assertLess(max(configs), min(updates))
         flushes = [i for i, task in enumerate(tasks)

@@ -13,6 +13,22 @@
     wait_timeout: 360
   when: media_library_deploy
 
+- name: Reload autobrr after a configuration change without activating downloads
+  community.docker.docker_compose_v2:
+    project_src: "{{ media_library_compose_directory }}"
+    project_name: media-library
+    files:
+      - "{{ media_library_compose_path | basename }}"
+    services:
+      - autobrr
+    state: restarted
+    wait: true
+    wait_timeout: 360
+  when:
+    - media_library_deploy
+    - media_library_autobrr_enabled
+    - media_library_autobrr_policy.changed | default(false)
+
 - name: Reload cross-seed after a policy change
   community.docker.docker_compose_v2:
     project_src: "{{ media_library_compose_directory }}"
@@ -45,3 +61,11 @@
   changed_when: false
   no_log: true
   when: media_library_deploy
+
+- name: Start the optional autobrr admission listener without activating downloads
+  ansible.builtin.systemd_service:
+    name: media-autobrr-admission.service
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: media_library_deploy and media_library_autobrr_enabled

@@ -1,0 +1,24 @@
+[Unit]
+Description=Guard autobrr ratio admissions through a localhost webhook
+After=network.target docker.service
+
+[Service]
+Type=simple
+User={{ media_library_uid }}
+Group={{ media_library_gid }}
+UMask=0077
+RuntimeDirectory=media-autobrr
+RuntimeDirectoryMode=0700
+ExecStart={{ media_library_autobrr_admission_path }} --config {{ media_library_autobrr_policy_file }} serve
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths={{ media_library_autobrr_state_directory }} {{ media_library_autobrr_runtime_directory }}
+ReadOnlyPaths={{ media_library_data_root }}/downloads
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
