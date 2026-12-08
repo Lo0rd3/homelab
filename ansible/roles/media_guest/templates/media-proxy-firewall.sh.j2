@@ -14,6 +14,11 @@ iptables -A MEDIA-PROXY -p tcp -s {{ media_guest_proxy_address }} -m conntrack -
 {% if port | int in media_service_seerr_api_ports %}
 iptables -A MEDIA-PROXY -p tcp -s {{ media_service_seerr_ip }} -m conntrack --ctorigdstport {{ port }} -j RETURN
 {% endif %}
+{% if port | int == media_guest_jellyfin_port | int %}
+{% for client in media_guest_jellyfin_http_clients %}
+iptables -A MEDIA-PROXY -p tcp -s {{ client }}/32 -m conntrack --ctorigdst {{ media_guest_listen_address }} --ctorigdstport {{ port }} -j RETURN
+{% endfor %}
+{% endif %}
 iptables -A MEDIA-PROXY -p tcp -m conntrack --ctorigdstport {{ port }} -j DROP
 {% endfor %}
 iptables -A MEDIA-PROXY -j RETURN

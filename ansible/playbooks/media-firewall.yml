@@ -1,0 +1,10 @@
+---
+- name: Configure Media Service firewall without application changes
+  hosts: media
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Configure Media Service firewall
+      ansible.builtin.import_role:
+        name: media_guest
+        tasks_from: firewall

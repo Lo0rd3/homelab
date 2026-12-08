@@ -5,6 +5,10 @@ node_exporter_extra_flags:
   - --collector.textfile.directory=/var/lib/node_exporter/textfile_collector
 cadvisor_listen_address: 192.168.1.6
 
+# Reserve this address for the TCL TV in DHCP. Only Jellyfin HTTP is allowed.
+media_guest_jellyfin_http_clients:
+  - 192.168.1.96
+
 # Give Seerr a stable source address for narrowly scoped access to the Arr APIs.
 media_service_docker_subnet: 172.19.0.0/16
 # Keep dynamically allocated addresses outside Seerr's fixed address.

@@ -1,4 +1,6 @@
 import unittest
+import re
+import subprocess
 from ipaddress import ip_address, ip_network
 from pathlib import Path
 
@@ -16,6 +18,137 @@ def role_tasks(role):
 
 
 class MediaGuestTest(unittest.TestCase):
+    def render_firewall(self, clients=None, use_inventory=True):
+        variables = yaml.safe_load(
+            (ROOT / "roles/media_guest/defaults/main.yml").read_text()
+        )
+        inventory = yaml.safe_load(
+            (ROOT / "inventories/homelab/host_vars/media-01.yml").read_text()
+        )
+        if not use_inventory:
+            inventory.pop("media_guest_jellyfin_http_clients", None)
+        variables.update(inventory)
+        if clients is not None:
+            variables["media_guest_jellyfin_http_clients"] = clients
+        template = (
+            ROOT / "roles/media_guest/templates/media-proxy-firewall.sh.j2"
+        ).read_text()
+        return Environment(undefined=StrictUndefined).from_string(template).render(
+            variables
+        )
+
+    def test_jellyfin_http_exception_is_limited_to_tv_destination_and_port(self):
+        firewall = self.render_firewall()
+        tv_rules = [
+            line for line in firewall.splitlines() if "-s 192.168.1.96/32 " in line
+        ]
+        expected = (
+            "iptables -A MEDIA-PROXY -p tcp -s 192.168.1.96/32 "
+            "-m conntrack --ctorigdst 192.168.1.6 "
+            "--ctorigdstport 8096 -j RETURN"
+        )
+        self.assertEqual(tv_rules, [expected])
+        self.assertLess(
+            firewall.index(expected),
+            firewall.index("--ctorigdstport 8096 -j DROP"),
+        )
+        for port in (8096, 5055, 8989, 7878, 9696, 6767, 8086):
+            self.assertIn(
+                f"-s 192.168.1.3 -m conntrack --ctorigdstport {port} -j RETURN",
+                firewall,
+            )
+            self.assertIn(f"--ctorigdstport {port} -j DROP", firewall)
+        for port in (7878, 8989):
+            self.assertIn(
+                f"-s 172.19.0.2 -m conntrack --ctorigdstport {port} -j RETURN",
+                firewall,
+            )
+        self.assertEqual(firewall.count("--ctorigdst 192.168.1.6 "), 1)
+
+    def test_jellyfin_http_access_is_disabled_by_default_and_removable(self):
+        for firewall in (
+            self.render_firewall(use_inventory=False),
+            self.render_firewall(clients=[]),
+        ):
+            self.assertNotIn("--ctorigdst 192.168.1.6 ", firewall)
+            self.assertNotIn("192.168.1.96", firewall)
+            self.assertIn("--ctorigdstport 8096 -j DROP", firewall)
+
+    def test_rendered_firewall_has_valid_shell_syntax(self):
+        for clients in ([], ["192.168.1.96"], ["192.168.1.96", "192.168.1.97"]):
+            with self.subTest(clients=clients):
+                result = subprocess.run(
+                    ["/bin/sh", "-n"],
+                    input=self.render_firewall(clients=clients),
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_jellyfin_http_clients_reject_subnets_public_ips_and_shell_input(self):
+        tasks = yaml.safe_load(
+            (ROOT / "roles/media_guest/tasks/firewall.yml").read_text()
+        )
+        task = next(
+            task for task in tasks
+            if task["name"] == "Validate Jellyfin HTTP client addresses"
+        )
+        checks = task["ansible.builtin.assert"]["that"]
+        environment = Environment(undefined=StrictUndefined)
+        environment.tests["match"] = lambda value, pattern: (
+            isinstance(value, str) and re.match(pattern, value) is not None
+        )
+
+        def valid(address):
+            return all(
+                environment.compile_expression(check)(item=address)
+                for check in checks
+            )
+
+        for address in ("192.168.1.96", "10.0.0.2", "172.16.0.2", "172.31.0.2"):
+            self.assertTrue(valid(address), address)
+        for address in (
+            "192.168.1.0/24", "0.0.0.0/0", "8.8.8.8", "172.32.0.2",
+            "192.168.1.999", "192.168..96", "192.168.1.96;true",
+            "::1", "", None, 96,
+        ):
+            self.assertFalse(valid(address), address)
+
+    def test_firewall_only_playbook_excludes_application_and_kernel_changes(self):
+        plays = yaml.safe_load(
+            (ROOT / "playbooks/media-firewall.yml").read_text()
+        )
+        self.assertEqual(len(plays), 1)
+        self.assertEqual(plays[0]["hosts"], "media")
+        self.assertFalse(plays[0]["gather_facts"])
+        self.assertNotIn("roles", plays[0])
+        self.assertEqual(len(plays[0]["tasks"]), 1)
+        self.assertEqual(
+            plays[0]["tasks"][0]["ansible.builtin.import_role"],
+            {"name": "media_guest", "tasks_from": "firewall"},
+        )
+        tasks = yaml.safe_load(
+            (ROOT / "roles/media_guest/tasks/firewall.yml").read_text()
+        )
+        self.assertEqual(len(tasks), 6)
+        allowed_modules = {
+            "ansible.builtin.assert",
+            "ansible.builtin.template",
+            "ansible.builtin.systemd_service",
+        }
+        for task in tasks:
+            modules = {key for key in task if key.startswith("ansible.")}
+            self.assertEqual(len(modules), 1, task["name"])
+            self.assertTrue(modules <= allowed_modules, task["name"])
+        handlers = yaml.safe_load(
+            (ROOT / "roles/media_guest/handlers/main.yml").read_text()
+        )
+        self.assertEqual(len(handlers), 1)
+        self.assertEqual(
+            handlers[0]["ansible.builtin.systemd_service"]["name"],
+            "{{ media_guest_access_service_name }}",
+        )
+
     def test_inventory_and_playbook_configure_media_guest_foundation(self):
         inventory = (ROOT / "inventories/homelab/hosts.yml").read_text()
         playbook = (ROOT / "playbooks/media.yml").read_text()

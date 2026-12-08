@@ -42,6 +42,7 @@ media_guest_published_ports:
 media_guest_access_script_path: /usr/local/sbin/homelab-media-proxy-firewall
 media_guest_access_service_name: homelab-media-proxy-firewall.service
 media_guest_jellyfin_port: 8096
+media_guest_jellyfin_http_clients: []
 media_guest_seerr_port: 5055
 media_guest_jellyfin_image: jellyfin/jellyfin:12.4
 media_guest_seerr_image: ghcr.io/seerr-team/seerr:v3.3.0

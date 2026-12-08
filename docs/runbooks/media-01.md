@@ -28,7 +28,9 @@ proxy has no public address in tracked configuration. The five administration
 routes accept LAN and Tailscale clients and use each application's own login.
 The Guest firewall allows the proxy to reach published service ports. Seerr has
 a fixed internal address and can reach only the Radarr and Sonarr API ports.
-Other direct requests to published service ports are dropped. Its systemd unit
+An explicit Jellyfin HTTP exception permits the TCL TV at `192.168.1.96` to reach
+only `192.168.1.6:8096`. Other direct requests to published service ports are
+dropped. Its systemd unit
 installs these rules before Docker starts. Byparr has no published port and
 shares a dedicated Docker network only with Prowlarr.
 
@@ -392,6 +394,58 @@ Jellyfin Web receives a tracked `Request media` menu link that opens
 the link does not appear.
 
 ## Local certificate trust
+
+### Android TV HTTP exception
+
+The TCL TV cannot install the local root certificate through its Settings app.
+It uses `http://192.168.1.6:8096` instead. Other clients continue to use
+`https://jellyfin.idios`; the HTTPS route and its certificate remain unchanged.
+
+`media_guest_jellyfin_http_clients` in
+`ansible/inventories/homelab/host_vars/media-01.yml` lists the approved individual
+IPv4 addresses. The role default is an empty list. The tracked exception permits
+only `192.168.1.96/32`, only TCP port `8096`, and only destination `192.168.1.6`.
+It grants no access to Seerr or the administration ports.
+
+Reserve `192.168.1.96` for the TV in the router's DHCP settings before deployment.
+An address-based rule does not authenticate a device. Another device with that
+address receives the same access. HTTP does not encrypt credentials, tokens, or
+playback traffic. Keep this exception on the trusted LAN. Do not forward port
+8096 through the router or disable HTTPS for other clients.
+
+From `ansible/`, run these offline checks with the prepared controller:
+
+```bash
+ansible-playbook playbooks/media-firewall.yml --syntax-check
+ansible-playbook playbooks/media-firewall.yml --limit media-01 --list-tasks
+python -m unittest discover -s tests -p test_media_guest.py -v
+```
+
+After separate approval for the live change, apply only the firewall:
+
+```bash
+ansible-playbook playbooks/media-firewall.yml --limit media-01
+```
+
+This playbook validates firewall inputs, renders the firewall script and unit, and
+enables the unit. A changed template restarts the firewall
+unit through its handler. It does not update Docker containers, install packages,
+or reboot the Guest. Existing established connections remain allowed.
+
+On the TV, enter `http://192.168.1.6:8096` as a manual Jellyfin server address.
+Confirm login and playback. From a client with local certificate trust, confirm
+`https://jellyfin.idios` still works. With separate approval, inspect the live
+`MEDIA-PROXY` rules and confirm a non-allowlisted LAN client cannot reach
+`192.168.1.6:8096`. Confirm the TV still cannot reach the other published service
+ports. Offline checks do not prove these live access controls.
+
+To remove the exception, remove the TV address from
+`media_guest_jellyfin_http_clients` and apply the same firewall-only command after
+approval. Established connections can persist after removal. Close the TV app's
+connection before checking that new HTTP connections fail. Do not flush unrelated
+connection tracking entries.
+
+### Clients with local CA support
 
 The `.idios` certificate uses the local certificate authority. Install only the
 public root certificate on each LAN and Tailscale client that needs these
