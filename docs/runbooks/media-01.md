@@ -1,14 +1,14 @@
 # Media Service
 
 `media-01` is a Debian 12 VM with Docker at `192.168.1.6`. It runs Jellyfin,
-Seerr, Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and qBittorrent. Byparr
+Seerr, Sonarr, Radarr, Prowlarr, Bazarr, and qBittorrent. Byparr
 solves Cloudflare challenges for Prowlarr and publishes no host port. Nginx
 provides the private HTTPS routes:
 
 - `https://jellyfin.idios` for playback
 - `https://requests.idios` for media requests
 - `https://sonarr.idios`, `https://radarr.idios`, `https://prowlarr.idios`,
-  `https://bazarr.idios`, `https://sabnzbd.idios`, and
+  `https://bazarr.idios`, and
   `https://qbittorrent.idios` for administration
 
 Terraform assigns VM ID 102, four virtual CPU cores, 8 GiB of RAM, a 32 GiB
@@ -24,7 +24,7 @@ The Guest receives the approved Intel GPU through the
 
 The Docker services bind to the Guest's private address, `192.168.1.6`. AdGuard
 resolves the `.idios` names to the private proxy address, `192.168.1.3`. The
-proxy has no public address in tracked configuration. The six administration
+proxy has no public address in tracked configuration. The five administration
 routes accept LAN and Tailscale clients and use each application's own login.
 The Guest firewall allows the proxy to reach published service ports. Seerr has
 a fixed internal address and can reach only the Radarr and Sonarr API ports.
@@ -120,7 +120,7 @@ Ansible creates these paths:
 - `/opt/compose/media-library` for the Sonarr and Radarr Compose file
 - `/var/lib/media/jellyfin` for Jellyfin configuration and cache
 - `/var/lib/media/seerr` for Seerr configuration
-- `/srv/media-config` for Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, and
+- `/srv/media-config` for Sonarr, Radarr, Prowlarr, Bazarr, and
   qBittorrent configuration
 - `/srv/media` for the media filesystem
 - `/etc/media/secrets.env` for the Jellyfin, Sonarr, and Radarr API keys
@@ -188,10 +188,17 @@ DRM driver for the passed-through GPU.
    ```
 
 The Media Service playbook starts Jellyfin, Seerr, Sonarr, Radarr, Prowlarr,
-Bazarr, SABnzbd, qBittorrent, and Byparr. It requires `/dev/dri/renderD128`, grants the Guest's
+Bazarr, qBittorrent, and Byparr. It requires `/dev/dri/renderD128`, grants the Guest's
 `render` group access, and passes the device and group ID to Jellyfin.
 The playbook also starts cAdvisor as a separate Compose project at
 `/opt/compose/cadvisor`.
+
+The media-library Compose project removes orphaned services during deployment.
+This removes services omitted from its current definition but preserves their
+bind-mounted configuration and downloads. Review any manually added services in
+that project before applying. AdGuard reconciles only listed rewrites, so remove
+obsolete DNS rewrites through its interface after an approved service removal.
+Keep retired application data until its deletion is separately approved.
 
 ## Storage and import policy
 
@@ -208,8 +215,8 @@ The Guest uses one media filesystem:
     └── incomplete/
 ```
 
-Sonarr and Radarr receive `/srv/media` as `/data`. Configure a future download
-client with `/data/downloads/complete/movies` and
+Sonarr and Radarr receive `/srv/media` as `/data`. Configure qBittorrent
+with `/data/downloads/complete/movies` and
 `/data/downloads/complete/tv` as completed paths. Use
 `/data/downloads/incomplete` for staging. The common `/data` mount and tracked
 Servarr setting permit hard-link imports.
@@ -252,11 +259,11 @@ OpenSubtitles.com after creating free accounts and enter their API keys in the
 Bazarr interface. LegendasDivx is the European Portuguese source, but it needs a
 forum account and may face Cloudflare challenges. Never put provider keys in
 inventory, Compose, command-line arguments, or this repository.
-Prowlarr, SABnzbd, and qBittorrent start without accounts, indexers, trackers,
+Prowlarr and qBittorrent start without accounts, indexers, trackers,
 providers, sources, or credentials. Add settings only after authorization, in
 each application's interface.
 Enable application authentication for Sonarr, Radarr, Prowlarr, Bazarr,
-SABnzbd, and qBittorrent. Set unique passwords in each application.
+and qBittorrent. Set unique passwords in each application.
 
 1. Open `https://jellyfin.idios` and complete the Jellyfin setup wizard. Create
    the normal Jellyfin administrator and configure libraries at `/media/movies`
@@ -280,6 +287,10 @@ SABnzbd, and qBittorrent. Set unique passwords in each application.
     Sonarr, `/data/tv` as the root folder, and the `1080p HEVC` profile. Mark it
     as the default non-4K server.
 12. Leave 4K servers and override rules unconfigured.
+13. Create one password-protected local Jellyfin account for every household
+    viewer. Do not share accounts or allow anonymous access. Media retention
+    treats every Jellyfin account as a viewer: a shared account hides one
+    person's incomplete viewing, and an anonymous session stores no watch state.
 
 Prowlarr reaches Byparr through the FlareSolverr proxy type. In Prowlarr, open
 **Settings**, then **Indexers**, then **Add Proxy**. Choose **FlareSolverr** and
@@ -324,11 +335,9 @@ On a remote Tailscale client, disconnect from the home LAN and verify:
 nslookup jellyfin.idios
 nslookup requests.idios
 nslookup sonarr.idios
-nslookup sabnzbd.idios
 nslookup qbittorrent.idios
 curl -I https://jellyfin.idios
 curl -I https://requests.idios
-curl -I https://sabnzbd.idios
 curl -I https://qbittorrent.idios
 ```
 
@@ -357,10 +366,10 @@ list includes:
   request history
 - `/srv/media-config/sonarr`, `/srv/media-config/radarr`,
   `/srv/media-config/prowlarr`, `/srv/media-config/bazarr`,
-  `/srv/media-config/sabnzbd`, and `/srv/media-config/qbittorrent`, including
+  and `/srv/media-config/qbittorrent`, including
   application configuration and databases
 
-The exporter stops the library-services project before collecting those six
+The exporter stops the library-services project before collecting those five
 configuration directories. Use `sqlite` mode for one live SQLite
 database or `sqlite_directory` for a directory that contains only SQLite
 databases. Both modes use SQLite's online backup command. File and directory
@@ -553,7 +562,7 @@ Confirm these application behaviors:
 - Jellyfin playback works through `https://jellyfin.idios`.
 - Each administration route accepts only LAN and Tailscale source addresses and
   prompts for the application's own login.
-- Direct connections to ports 6767, 7878, 8085, 8086, 8989, and 9696 from LAN
+- Direct connections to ports 6767, 7878, 8086, 8989, and 9696 from LAN
   clients fail. Nginx at `192.168.1.3` can reach those ports.
 - Sonarr and Radarr report healthy APIs on `192.168.1.6:8989` and
   `192.168.1.6:7878`.

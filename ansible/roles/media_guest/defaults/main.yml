@@ -38,7 +38,6 @@ media_guest_published_ports:
   - 7878
   - 9696
   - 6767
-  - 8085
   - 8086
 media_guest_access_script_path: /usr/local/sbin/homelab-media-proxy-firewall
 media_guest_access_service_name: homelab-media-proxy-firewall.service
