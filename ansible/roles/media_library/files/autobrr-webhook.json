@@ -1,8 +1,0 @@
-{
-  "hash": {{ .TorrentHash | toJson }},
-  "size": {{ .Size }},
-  "indexer": {{ .Indexer | toJson }},
-  "announce_type": "NEW",
-  "freeleech": {{ .Freeleech }},
-  "freeleech_percent": {{ .FreeleechPercent }}
-}

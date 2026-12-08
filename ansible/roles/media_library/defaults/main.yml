@@ -17,15 +17,6 @@ media_library_cross_seed_image: ghcr.io/cross-seed/cross-seed:6.13.9
 media_library_cross_seed_enabled: false
 media_library_cross_seed_runtime_file: /etc/media/cross-seed-runtime.json
 media_library_cross_seed_setup_path: /usr/local/libexec/homelab-cross-seed-setup
-media_library_autobrr_enabled: false
-media_library_autobrr_proxy_enabled: false
-# Activation requires an externally prepared v1.92.0@sha256 digest pin.
-media_library_autobrr_image: ghcr.io/autobrr/autobrr:v1.92.0
-media_library_autobrr_auth_file: /etc/media-autobrr/auth.json
-media_library_autobrr_policy_file: /etc/media-autobrr/admission.json
-media_library_autobrr_admission_path: /usr/local/libexec/homelab-autobrr-admission
-media_library_autobrr_state_directory: /srv/media-config/autobrr-admission
-media_library_autobrr_runtime_directory: /run/media-autobrr
 media_library_listen_address: 192.168.1.6
 media_library_sonarr_port: 8989
 media_library_radarr_port: 7878

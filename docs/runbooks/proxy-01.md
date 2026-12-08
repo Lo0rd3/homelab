@@ -19,8 +19,6 @@ Tracked proxy routes in repo:
 - `adguard.idios` → `http://192.168.1.252`
 - `jellyfin.idios` → `http://192.168.1.6:8096`
 - `requests.idios` → `http://192.168.1.6:5055`
-- `autobrr.idios` points to `http://192.168.1.6:7474` with LAN and Tailscale
-  source restrictions and autobrr's built-in login.
 
 Additional configured upstreams:
 - `vault.idios` → redirects to `https://lo0orde.duckdns.org`

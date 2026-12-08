@@ -1,10 +1,6 @@
 ---
 ansible_user: debian
 media_library_cross_seed_enabled: true
-media_library_autobrr_enabled: true
-media_library_autobrr_proxy_enabled: true
-# Official generic linux/amd64 manifest verified during approved preparation.
-media_library_autobrr_image: ghcr.io/autobrr/autobrr:v1.92.0@sha256:7d9d81f003c17e543130a8f3c294f37488189fcfc61e01b84a57cbcf69e70f3d
 node_exporter_web_listen_host: 0.0.0.0
 node_exporter_extra_flags:
   - --collector.textfile.directory=/var/lib/node_exporter/textfile_collector
@@ -31,7 +27,6 @@ backup_source_export_media_excluded_paths:
   - /etc/media/secrets.env
   - /etc/media/cross-seed-auth.json
   - /etc/media/cross-seed-runtime.json
-  - /etc/media-autobrr/auth.json
   - /srv/media
   - /var/lib/media/jellyfin/cache
 
@@ -40,7 +35,6 @@ backup_source_export_media_exclusion_reasons:
   /etc/media/secrets.env: External secrets must be supplied separately during a Rebuild.
   /etc/media/cross-seed-auth.json: Supply the qBittorrent login separately during a Rebuild.
   /etc/media/cross-seed-runtime.json: Regenerate the external cross-seed integration secrets during a Rebuild.
-  /etc/media-autobrr/auth.json: Supply the qBittorrent login and webhook token separately during a Rebuild.
   /srv/media: Media files and downloads are replaceable and excluded from the Service backup.
   /var/lib/media/jellyfin/cache: Jellyfin recreates its cache after a Rebuild.
 
@@ -112,22 +106,4 @@ backup_source_export_media_sources:
     category: database
     mode: directory
     required: true
-    exclude_paths: []
-  - source_path: /srv/media-config/autobrr
-    relative_path: autobrr/config
-    category: database
-    mode: directory
-    required: "{{ media_library_autobrr_enabled }}"
-    exclude_paths: []
-  - source_path: /srv/media-config/autobrr-admission
-    relative_path: autobrr/admission
-    category: database
-    mode: directory
-    required: "{{ media_library_autobrr_enabled }}"
-    exclude_paths: []
-  - source_path: /etc/media-autobrr/admission.json
-    relative_path: configuration/autobrr-admission.json
-    category: configuration
-    mode: file
-    required: "{{ media_library_autobrr_enabled }}"
     exclude_paths: []

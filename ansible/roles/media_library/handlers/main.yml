@@ -4,10 +4,3 @@
     name: restrict-media-admin-ports.service
     state: restarted
     daemon_reload: true
-
-- name: Restart autobrr admission command
-  ansible.builtin.systemd_service:
-    name: media-autobrr-admission.service
-    state: restarted
-    daemon_reload: true
-  when: media_library_deploy and media_library_autobrr_enabled

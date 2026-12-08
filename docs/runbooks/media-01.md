@@ -8,7 +8,7 @@ provides the private HTTPS routes:
 - `https://jellyfin.idios` for playback
 - `https://requests.idios` for media requests
 - `https://sonarr.idios`, `https://radarr.idios`, `https://prowlarr.idios`,
-  `https://bazarr.idios`, `https://autobrr.idios`, and
+  `https://bazarr.idios`, and
   `https://qbittorrent.idios` for administration
 
 Terraform assigns VM ID 102, four virtual CPU cores, 12 GiB of RAM, a 32 GiB
@@ -33,9 +33,6 @@ only `192.168.1.6:8096`. Other direct requests to published service ports are
 dropped. Its systemd unit
 installs these rules before Docker starts. Byparr has no published port and
 shares a dedicated Docker network only with Prowlarr.
-autobrr uses host networking and binds its UI to `192.168.1.6:7474` in approved
-proxy mode. A separate INPUT rule allows only the proxy and loopback to reach
-that port. Its token-authenticated admission webhook stays at `127.0.0.1:7475`.
 
 Do not create public DNS records, router port forwards, or public proxy routes
 for these names. Tailscale clients reach the same private proxy through the
@@ -488,16 +485,6 @@ curl -I https://qbittorrent.idios
 
 All listed names must resolve to `192.168.1.3`. If resolution works but HTTPS trust
 fails, install the same public local certificate authority used by LAN clients.
-
-## Guarded freeleech automation
-
-Role defaults disable autobrr. The `media-01` inventory enables autobrr
-and prepares private access at `https://autobrr.idios` without activating downloads. Follow
-[guarded autobrr admissions](autobrr.md) for digest preparation, private
-administration, Test-only observation, storage reservations, seed-policy
-verification, and Restore reconciliation. Enabling the Docker container never
-activates downloads. Ratio downloads remain outside the libraries and Media
-retention.
 
 ## Automatic cross-seeding
 

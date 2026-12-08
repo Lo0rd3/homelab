@@ -137,7 +137,7 @@ sh ./run-playbook.sh playbooks/adguard-dns.yml --limit adguard-01
 ```
 
 This command authenticates with the existing external AdGuard credentials and
-reconciles all tracked rewrites, including `autobrr.idios` to `192.168.1.3`.
+reconciles all tracked private Service rewrites.
 It does not install packages, download AdGuard, restore files, restart DNS,
 configure DHCP, or configure backups.
 

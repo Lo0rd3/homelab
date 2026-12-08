@@ -27,8 +27,6 @@ class MediaBackupCoverageTest(unittest.TestCase):
         ))
         # Rendering needs only this non-secret Guest fact, not a live fact query.
         variables["ansible_facts"] = {"getent_group": {"render": ["x", "109"]}}
-        # Optional services must pass coverage even before activation.
-        variables["media_library_autobrr_enabled"] = True
         environment = Environment(undefined=StrictUndefined)
         projects = {}
         for project, role in (("media", "media_guest"), ("media-library", "media_library")):

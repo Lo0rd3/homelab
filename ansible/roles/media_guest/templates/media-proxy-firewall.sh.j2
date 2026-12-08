@@ -1,23 +1,6 @@
 #!/bin/sh
 set -eu
 
-# Replace only this custom chain at COMMIT, even when INPUT already references it.
-# --noflush preserves unrelated chains and policies; a failed commit keeps the
-# installed restriction. Install the jump only after the complete chain exists.
-iptables-restore --wait --noflush <<'AUTOBRR_FILTER'
-*filter
-:MEDIA-AUTOBRR-INGRESS - [0:0]
--A MEDIA-AUTOBRR-INGRESS -i lo -p tcp --dport 7474 -j ACCEPT
-{% if media_library_autobrr_proxy_enabled | default(false) %}
--A MEDIA-AUTOBRR-INGRESS -p tcp -s {{ media_guest_proxy_address }}/32 -d {{ media_guest_listen_address }}/32 --dport 7474 -j ACCEPT
-{% endif %}
--A MEDIA-AUTOBRR-INGRESS -p tcp --dport 7474 -j DROP
--A MEDIA-AUTOBRR-INGRESS -j RETURN
-COMMIT
-AUTOBRR_FILTER
-iptables --wait -C INPUT -j MEDIA-AUTOBRR-INGRESS 2>/dev/null ||
-  iptables --wait -I INPUT 1 -j MEDIA-AUTOBRR-INGRESS
-
 iptables -N DOCKER-USER 2>/dev/null || true
 iptables -N MEDIA-PROXY 2>/dev/null || true
 iptables -F MEDIA-PROXY

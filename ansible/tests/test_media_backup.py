@@ -1,5 +1,4 @@
 import io
-import fcntl
 import json
 import os
 import sqlite3
@@ -9,11 +8,39 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from jinja2 import Environment, StrictUndefined
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ROOT.parent
 
 
 class MediaBackupTest(unittest.TestCase):
+    def test_backup_installation_keeps_shared_executable_directory_traversable(self):
+        role = ROOT / "roles/backup_source_export"
+        values = yaml.safe_load((role / "defaults/main.yml").read_text())
+        tasks = yaml.safe_load((role / "tasks/main.yml").read_text())
+        environment = Environment(undefined=StrictUndefined)
+        environment.filters["dirname"] = lambda value: str(Path(value).parent)
+        modes = {}
+        for task in tasks:
+            action = task.get("ansible.builtin.file", {})
+            if action.get("state") != "directory" or "loop" not in task:
+                continue
+            for item in task["loop"]:
+                if isinstance(item, dict):
+                    item = {key: environment.from_string(value).render(values)
+                            for key, value in item.items()}
+                else:
+                    item = environment.from_string(item).render(values)
+                context = {**values, "item": item}
+                path = environment.from_string(action["path"]).render(context)
+                mode = environment.from_string(action["mode"]).render(context)
+                modes[path] = int(mode, 8)
+        self.assertTrue(modes["/usr/local/libexec"] & 0o001,
+                        "Non-root applications must traverse the shared executable directory")
+        self.assertEqual(modes["/var/lib/homelab-backup/exports"], 0o700)
+
     def test_inventory_wires_media_into_collection_and_monitoring(self):
         inventory = (ROOT / "inventories/homelab/hosts.yml").read_text()
         backup_vars = (
@@ -87,12 +114,12 @@ class MediaBackupTest(unittest.TestCase):
             settings = root / "settings"
             databases = root / "databases"
             history = root / "request-history"
-            admission = root / "admission"
+            application = root / "application"
             media = root / "media"
             export_root = root / "exports"
             command_log = root / "commands.log"
             fake_bin = root / "bin"
-            for path in (compose, settings, databases, history, admission, media, export_root):
+            for path in (compose, settings, databases, history, application, media, export_root):
                 path.mkdir()
             fake_bin.mkdir()
             for command_name in ("docker", "curl"):
@@ -108,8 +135,8 @@ class MediaBackupTest(unittest.TestCase):
             secret = settings / "secrets.env"
             secret.write_text("TOKEN=do-not-back-up\n")
             (history / "requests.json").write_text('{"requests": []}\n')
-            (admission / "lock").touch(mode=0o600)
-            (admission / "reservation.json").write_text('{"reserved_bytes": 1000000000}\n')
+            (application / "settings.json").write_text('{"enabled": true}\n')
+            (application / "history.json").write_text('{"events": []}\n')
             (media / "movie.mkv").write_text("replaceable media")
             database = databases / "requests.sqlite3"
             with sqlite3.connect(database) as connection:
@@ -119,7 +146,6 @@ class MediaBackupTest(unittest.TestCase):
             variables = {
                 "backup_source_export_export_root": str(export_root),
                 "backup_source_export_target_name": "media-01",
-                "backup_source_export_media_admission_directory": str(admission),
                 "backup_source_export_media_compose_path": str(
                     compose / "compose.yml"
                 ),
@@ -158,8 +184,8 @@ class MediaBackupTest(unittest.TestCase):
                         "exclude_paths": [],
                     },
                     {
-                        "source_path": str(admission),
-                        "relative_path": "autobrr/admission",
+                        "source_path": str(application),
+                        "relative_path": "application/state",
                         "category": "database",
                         "mode": "directory",
                         "required": True,
@@ -237,7 +263,8 @@ class MediaBackupTest(unittest.TestCase):
                 self.assertIn("configuration/settings/preferences.yml", members)
                 self.assertIn("databases/requests.sqlite3", members)
                 self.assertIn("request-history/requests.json", members)
-                self.assertIn("autobrr/admission/reservation.json", members)
+                self.assertIn("application/state/settings.json", members)
+                self.assertIn("application/state/history.json", members)
                 self.assertNotIn("configuration/settings/secrets.env", members)
                 self.assertFalse(any("movie.mkv" in member for member in members))
             commands = command_log.read_text()
@@ -245,23 +272,6 @@ class MediaBackupTest(unittest.TestCase):
             self.assertEqual(commands.count(" stop"), 2)
             self.assertEqual(commands.count(" up -d"), 2)
             self.assertEqual(commands.count("curl "), 2)
-
-            # A second export cannot stop the applications or copy admission
-            # data while a decision holds the same serialization lock.
-            with (admission / "lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                process = subprocess.Popen(
-                    [str(command)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    env={**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"},
-                )
-                try:
-                    with self.assertRaises(subprocess.TimeoutExpired):
-                        process.communicate(timeout=0.2)
-                    self.assertEqual(command_log.read_text(), commands)
-                finally:
-                    fcntl.flock(lock, fcntl.LOCK_UN)
-                    _, stderr = process.communicate(timeout=10)
-            self.assertEqual(process.returncode, 0, stderr)
 
     def test_runbook_documents_restore_prerequisites_and_validation(self):
         runbook = (REPO_ROOT / "docs/runbooks/media-01.md").read_text()

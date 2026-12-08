@@ -100,28 +100,6 @@ services:
       - {{ media_library_config_root }}/qbittorrent:/config
       - {{ media_library_data_root }}/downloads:/data/downloads
 
-{% if media_library_autobrr_enabled %}
-  autobrr:
-    image: {{ media_library_autobrr_image }}
-    user: "{{ media_library_uid }}:{{ media_library_gid }}"
-    restart: unless-stopped
-    network_mode: host
-    entrypoint: ["/bin/sh", "-c", "umask 077; exec /usr/local/bin/autobrr --config /config"]
-    environment:
-      TZ: "{{ media_library_timezone }}"
-    volumes:
-      - {{ media_library_config_root }}/autobrr:/config
-    read_only: true
-    tmpfs:
-      - /tmp:mode=1777,size=64M
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    logging:
-      driver: none
-{% endif %}
-
 {% if media_library_cross_seed_enabled %}
   cross-seed:
     image: {{ media_library_cross_seed_image }}

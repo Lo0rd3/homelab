@@ -47,16 +47,6 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-# The same lock protects CLI decisions and the webhook. Hold it until the
-# completed archive has streamed. Never create a root-owned admission lock.
-admission_directory='{{ backup_source_export_media_admission_directory | default("/srv/media-config/autobrr-admission") }}'
-if [ -e "$admission_directory" ]; then
-  [ -d "$admission_directory" ] && [ ! -L "$admission_directory" ] || exit 66
-  [ -f "$admission_directory/lock" ] && [ ! -L "$admission_directory/lock" ] || exit 66
-  exec 9>>"$admission_directory/lock"
-  flock -x 9
-fi
-
 record_file() (
   relative_path=$1
   (cd "$work_dir" && sha256sum "$relative_path") >> "$work_dir/checksums.sha256"
