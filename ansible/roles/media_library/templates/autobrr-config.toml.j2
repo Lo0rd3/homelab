@@ -1,6 +1,7 @@
 # No tracker, filter, client, or download action is created by Ansible.
-host = "127.0.0.1"
+host = "{{ media_library_listen_address if media_library_autobrr_proxy_enabled else '127.0.0.1' }}"
 port = 7474
+trustedProxies = {{ '["192.168.1.3"]' if media_library_autobrr_proxy_enabled else '[]' }}
 logLevel = "WARN"
 logPath = "/config/logs/autobrr.log"
 logMaxSize = 10

@@ -252,14 +252,17 @@
 
 - name: Create backup export directories
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ item.path }}"
     state: directory
     owner: root
     group: root
-    mode: '0700'
+    mode: "{{ item.mode }}"
   loop:
-    - "{{ backup_source_export_command_path | dirname }}"
-    - "{{ backup_source_export_export_root }}"
+    # Other non-root applications also execute commands from this directory.
+    - path: "{{ backup_source_export_command_path | dirname }}"
+      mode: '0755'
+    - path: "{{ backup_source_export_export_root }}"
+      mode: '0700'
 
 - name: Install root-owned fixed backup export command
   ansible.builtin.template:

@@ -8,6 +8,9 @@
       No digest resolution occurs during an application update.
     that:
       - media_library_autobrr_enabled is boolean
+      - media_library_autobrr_proxy_enabled is boolean
+      - not media_library_autobrr_proxy_enabled or media_library_autobrr_enabled
+      - not media_library_autobrr_proxy_enabled or media_library_listen_address == '192.168.1.6'
       - >-
         not media_library_autobrr_enabled or
         media_library_autobrr_image is match('^ghcr.io/autobrr/autobrr:v1[.]92[.]0@sha256:[a-f0-9]{64}$')

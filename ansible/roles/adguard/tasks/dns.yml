@@ -1,0 +1,77 @@
+---
+- name: Validate managed AdGuard DNS rewrite object shape
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Each managed AdGuard DNS rewrite requires domain, answer, and enabled fields.
+    that:
+      - item is mapping
+      - item.domain is defined
+      - item.answer is defined
+      - item.enabled is defined
+  loop: "{{ adguard_dns_rewrites }}"
+  loop_control:
+    label: "{{ item | string }}"
+  when: adguard_dns_rewrites | length > 0
+
+- name: Validate managed AdGuard DNS rewrite inputs
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Managed DNS rewrites require a local AdGuard API URL and non-empty
+      ADGUARD_ADMIN_USERNAME and ADGUARD_ADMIN_PASSWORD controller environment values.
+    that:
+      - >-
+        adguard_api_url is match('^http://(?:127\.0\.0\.1|' ~
+        (ansible_facts.default_ipv4.address | regex_escape) ~ ')(?::[0-9]{1,5})?$')
+      - adguard_api_username | length > 0
+      - adguard_api_password | length > 0
+      - adguard_dns_rewrites is sequence
+      - adguard_dns_rewrites is not string
+      - >-
+        adguard_dns_rewrites | map(attribute='domain') | select('match',
+        '^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$') | list | length
+        == adguard_dns_rewrites | length
+      - >-
+        adguard_dns_rewrites | map(attribute='answer') | select('match',
+        '^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$') |
+        list | length == adguard_dns_rewrites | length
+      - >-
+        adguard_dns_rewrites | map(attribute='enabled') | select('boolean') | list | length
+        == adguard_dns_rewrites | length
+      - adguard_dns_rewrites | map(attribute='domain') | unique | list | length == adguard_dns_rewrites | length
+  when: adguard_dns_rewrites | length > 0
+
+- name: Authenticate to the AdGuard Home API
+  ansible.builtin.uri:
+    url: "{{ adguard_api_url }}/control/login"
+    method: POST
+    body_format: json
+    body:
+      name: "{{ adguard_api_username }}"
+      password: "{{ adguard_api_password }}"
+    status_code: 200
+    return_content: false
+    use_proxy: false
+  register: adguard_api_login
+  no_log: true
+  when: adguard_dns_rewrites | length > 0
+
+- name: Verify the AdGuard Home API session
+  ansible.builtin.uri:
+    url: "{{ adguard_api_url }}/control/status"
+    method: GET
+    headers:
+      Cookie: "{{ adguard_api_login.cookies_string }}"
+    status_code: 200
+    return_content: false
+    use_proxy: false
+  no_log: true
+  when: adguard_dns_rewrites | length > 0
+
+- name: Reconcile managed AdGuard DNS rewrites
+  ansible.builtin.include_tasks: rewrite.yml
+  loop: "{{ adguard_dns_rewrites }}"
+  loop_control:
+    loop_var: adguard_dns_rewrite
+    label: "{{ adguard_dns_rewrite.domain }} -> {{ adguard_dns_rewrite.answer }}"
+  when: adguard_dns_rewrites | length > 0

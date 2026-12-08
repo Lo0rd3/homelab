@@ -27,6 +27,120 @@ def render(name, values):
 
 
 class AutobrrConfigurationTest(unittest.TestCase):
+    def test_backup_installation_keeps_admission_executable_directory_traversable(self):
+        role = ROOT / "roles/backup_source_export"
+        values = yaml.safe_load((role / "defaults/main.yml").read_text())
+        tasks = yaml.safe_load((role / "tasks/main.yml").read_text())
+        environment = Environment(undefined=StrictUndefined)
+        environment.filters["dirname"] = lambda value: str(Path(value).parent)
+        modes = {}
+        for task in tasks:
+            action = task.get("ansible.builtin.file", {})
+            if action.get("state") != "directory" or "loop" not in task:
+                continue
+            for item in task["loop"]:
+                if isinstance(item, dict):
+                    item = {key: environment.from_string(value).render(values)
+                            for key, value in item.items()}
+                else:
+                    item = environment.from_string(item).render(values)
+                context = {**values, "item": item}
+                path = environment.from_string(action["path"]).render(context)
+                mode = environment.from_string(action["mode"]).render(context)
+                modes[path] = int(mode, 8)
+        self.assertTrue(modes["/usr/local/libexec"] & 0o001,
+                        "The non-root admission service must traverse /usr/local/libexec")
+        self.assertEqual(modes["/var/lib/homelab-backup/exports"], 0o700)
+
+    def test_dns_update_entrypoint_selects_only_authenticated_rewrite_tasks(self):
+        plays = yaml.safe_load((ROOT / "playbooks/adguard-dns.yml").read_text())
+        self.assertEqual(len(plays), 1)
+        self.assertEqual(plays[0]["hosts"], "adguard")
+        self.assertNotIn("roles", plays[0])
+        self.assertEqual(plays[0]["tasks"][0]["ansible.builtin.import_role"],
+                         {"name": "adguard", "tasks_from": "dns"})
+        tasks = yaml.safe_load((ROOT / "roles/adguard/tasks/dns.yml").read_text())
+        modules = {key for task in tasks for key in task
+                   if key.startswith("ansible.builtin.")}
+        self.assertEqual(modules, {"ansible.builtin.assert", "ansible.builtin.uri",
+                                  "ansible.builtin.include_tasks"})
+        api_tasks = [task for task in tasks if "ansible.builtin.uri" in task]
+        self.assertTrue(api_tasks)
+        for task in api_tasks:
+            self.assertTrue(task["no_log"])
+            self.assertFalse(task["ansible.builtin.uri"]["use_proxy"])
+        main = yaml.safe_load((ROOT / "roles/adguard/tasks/main.yml").read_text())
+        self.assertIn({"name": "Reconcile managed DNS without changing service data",
+                       "ansible.builtin.import_tasks": "dns.yml"}, main)
+
+    def test_autobrr_name_resolves_to_a_source_restricted_https_proxy(self):
+        hosts = ROOT / "inventories/homelab/host_vars"
+        dns = yaml.safe_load((hosts / "adguard-01.yml").read_text())
+        records = [item for item in dns["adguard_dns_rewrites"]
+                   if item["domain"] == "autobrr.idios"]
+        self.assertEqual(records, [{"domain": "autobrr.idios",
+                                    "answer": "192.168.1.3", "enabled": True}])
+        proxy = yaml.safe_load((hosts / "proxy-01/main.yml").read_text())
+        routes = [item for item in proxy["nginx_vhosts"]
+                  if item["server_name"] == "autobrr.idios"]
+        self.assertEqual(len(routes), 1)
+        route = routes[0]
+        self.assertEqual(route["upstream_url"], "http://192.168.1.6:7474")
+        self.assertEqual(route["allow_sources"], ["192.168.1.0/24", "100.64.0.0/10"])
+        proxy["nginx_vhosts"] = routes
+        template = (ROOT / "roles/nginx/templates/reverse-proxy.conf.j2").read_text()
+        nginx = Environment(undefined=StrictUndefined).from_string(template).render(proxy)
+        self.assertIn("listen 443 ssl;", nginx)
+        self.assertIn("deny all;", nginx)
+        self.assertIn("proxy_set_header X-Forwarded-Proto https;", nginx)
+        media = yaml.safe_load((hosts / "media-01.yml").read_text())
+        self.assertTrue(media["media_library_autobrr_enabled"])
+        self.assertTrue(media["media_library_autobrr_proxy_enabled"])
+        self.assertRegex(media["media_library_autobrr_image"],
+                         r"^ghcr.io/autobrr/autobrr:v1\.92\.0@sha256:[a-f0-9]{64}$")
+
+    def test_host_network_ui_allows_only_loopback_and_the_private_proxy(self):
+        values = variables()
+        guest_role = ROOT / "roles/media_guest"
+        values.update(yaml.safe_load((guest_role / "defaults/main.yml").read_text()))
+        values.update(media_library_autobrr_enabled=True,
+                      media_library_autobrr_proxy_enabled=True,
+                      media_service_seerr_ip="172.19.0.2",
+                      media_service_seerr_api_ports=[7878, 8989])
+        template = (guest_role / "templates/media-proxy-firewall.sh.j2").read_text()
+        firewall = Environment(undefined=StrictUndefined).from_string(template).render(values)
+        unit = (guest_role / "templates/media-proxy-firewall.service.j2").read_text()
+        self.assertIn("Before=docker.service", unit)
+        self.assertIn("iptables -I INPUT 1 -j MEDIA-AUTOBRR-INGRESS", firewall)
+        local = "iptables -A MEDIA-AUTOBRR-INGRESS -i lo -p tcp --dport 7474 -j ACCEPT"
+        proxy = ("iptables -A MEDIA-AUTOBRR-INGRESS -p tcp -s 192.168.1.3/32 "
+                 "-d 192.168.1.6/32 --dport 7474 -j ACCEPT")
+        deny = "iptables -A MEDIA-AUTOBRR-INGRESS -p tcp --dport 7474 -j DROP"
+        self.assertIn(local, firewall)
+        self.assertIn(proxy, firewall)
+        self.assertLess(firewall.index(local), firewall.index(deny))
+        self.assertLess(firewall.index(proxy), firewall.index(deny))
+        values["media_library_autobrr_proxy_enabled"] = False
+        firewall = Environment(undefined=StrictUndefined).from_string(template).render(values)
+        self.assertNotIn(proxy, firewall)
+        self.assertIn(deny, firewall)
+
+    def test_private_proxy_changes_only_the_ui_bind_and_trusted_peer(self):
+        values = variables()
+        self.assertFalse(values["media_library_autobrr_proxy_enabled"])
+        config = tomllib.loads(render("autobrr-config.toml.j2", values))
+        self.assertEqual(config["host"], "127.0.0.1")
+        self.assertEqual(config["trustedProxies"], [])
+        values.update(media_library_autobrr_enabled=True,
+                      media_library_autobrr_proxy_enabled=True)
+        config = tomllib.loads(render("autobrr-config.toml.j2", values))
+        self.assertEqual(config["host"], "192.168.1.6")
+        self.assertEqual(config["trustedProxies"], ["192.168.1.3"])
+        self.assertFalse(config["oidcDisableBuiltInLogin"])
+        unit = render("autobrr-admission.service.j2", values)
+        self.assertIn("serve", unit)
+        self.assertNotIn("192.168.1.6", unit)
+
     def test_optional_private_authenticated_container_has_no_payload_access(self):
         values = variables()
         values.update(media_service_docker_subnet="172.19.0.0/16")
@@ -60,7 +174,12 @@ class AutobrrConfigurationTest(unittest.TestCase):
         self.assertEqual(policy["announce_types"], ["NEW"])
         self.assertTrue(policy["freeleech"])
         self.assertEqual(policy["freeleech_percent"], 100)
-        self.assertEqual(policy["maximum_bytes"], 1_000_000_000)
+        self.assertEqual(policy["maximum_bytes"], 16_000_000_000)
+        self.assertEqual(policy["maximum_outstanding_torrents"], 2)
+        self.assertEqual(policy["allocation_bytes"], 40_000_000_000)
+        self.assertEqual(policy["admission_ceiling_bytes"], 35_000_000_000)
+        self.assertEqual(policy["physical_headroom_bytes"], 5_000_000_000)
+        self.assertTrue(policy["review_required_before_pilot_reuse"])
         self.assertEqual(policy["maximum_downloads"], 1)
         self.assertEqual(policy["download_period"], "local-calendar-day")
         self.assertEqual(policy["timezone"], "Etc/UTC")
@@ -118,8 +237,18 @@ class AutobrrConfigurationTest(unittest.TestCase):
 class AutobrrPolicyEnforcementTest(admission.AdmissionFixture):
     def setUp(self):
         super().setUp()
+        self.free_bytes = 100_000_000_000
         self.policy = json.loads(render("autobrr-filter-policy.json.j2", variables()))
         self.ready()
+
+    def test_rendered_pilot_limit_blocks_a_third_torrent(self):
+        self.torrents = [
+            self.torrent(key=str(index + 2), size=1_000_000_000)
+            for index in range(self.policy["maximum_outstanding_torrents"])
+        ]
+        result = self.run_command("check", self.candidate)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["reason"], "pilot-torrent-limit")
 
     def test_rendered_release_maximum_matches_admission_boundary(self):
         maximum = self.policy["maximum_bytes"]
@@ -132,8 +261,8 @@ class AutobrrPolicyEnforcementTest(admission.AdmissionFixture):
 
     def test_rendered_ceiling_matches_admission_boundary(self):
         size = self.policy["maximum_bytes"] // 2
-        self.torrents = [self.torrent(
-            size=self.policy["admission_ceiling_bytes"] - size)]
+        with (self.links / "retained").open("wb") as stream:
+            stream.truncate(self.policy["admission_ceiling_bytes"] - size)
         result = self.run_command("check", {**self.candidate, "size": size + 1})
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(json.loads(result.stdout)["reason"], "budget-exhausted")
@@ -145,9 +274,7 @@ class AutobrrPolicyEnforcementTest(admission.AdmissionFixture):
 
     def test_rendered_headroom_matches_admission_boundary(self):
         size = self.policy["maximum_bytes"]
-        remaining = size * 2
-        self.torrents = [self.torrent(size=remaining, left=remaining)]
-        self.free_bytes = self.policy["physical_headroom_bytes"] + remaining + size - 1
+        self.free_bytes = self.policy["physical_headroom_bytes"] + size - 1
         result = self.run_command("check", {**self.candidate, "size": size})
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(json.loads(result.stdout)["reason"], "physical-headroom")

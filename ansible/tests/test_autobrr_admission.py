@@ -9,6 +9,7 @@ import threading
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import unittest
+from urllib.parse import parse_qs, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,10 +33,15 @@ class AdmissionFixture(unittest.TestCase):
         self.runtime = self.root / "runtime"
         self.runtime.mkdir(mode=0o700)
         self.torrents = []
+        self.files = {}
+        self.files_available = True
         self.auth_ok = True
+        self.login_status = 200
+        self.login_cookie = True
         self.free_bytes = None
         self.now = None
         self.inventory_requested = threading.Event()
+        self.inventory_versions = []
         self.inventory_resume = threading.Event()
         self.inventory_resume.set()
         owner = self
@@ -46,17 +52,34 @@ class AdmissionFixture(unittest.TestCase):
 
             def do_POST(self):
                 self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                self.send_response(200)
+                self.send_response(owner.login_status if owner.auth_ok else 200)
+                if owner.auth_ok and owner.login_cookie:
+                    self.send_header("Set-Cookie", "SID=fixture-session; HttpOnly; Path=/")
                 self.end_headers()
-                self.wfile.write(b"Ok." if owner.auth_ok else b"Fails.")
+                if owner.login_status != 204 or not owner.auth_ok:
+                    self.wfile.write(b"Ok." if owner.auth_ok else b"Fails.")
 
             def do_GET(self):
                 owner.inventory_requested.set()
                 owner.inventory_resume.wait(5)
-                self.send_response(200)
+                query = urlsplit(self.path)
+                data = owner.torrents
+                status = 200
+                if query.path == "/api/v2/torrents/info" and owner.inventory_versions:
+                    data = owner.inventory_versions.pop(0)
+                if query.path == "/api/v2/torrents/files":
+                    key = parse_qs(query.query).get("hash", [""])[0]
+                    torrent = next((t for t in owner.torrents if t.get("hash") == key), {})
+                    data = owner.files.get(key, [{
+                        "index": 0, "name": key + ".payload",
+                        "size": torrent.get("total_size"), "priority": 1,
+                        "progress": 0 if torrent.get("amount_left") else 1,
+                    }])
+                    status = 200 if owner.files_available else 503
+                self.send_response(status)
                 self.end_headers()
                 try:
-                    self.wfile.write(json.dumps(owner.torrents).encode())
+                    self.wfile.write(json.dumps(data).encode())
                 except BrokenPipeError:
                     pass
 
@@ -124,11 +147,195 @@ class AdmissionFixture(unittest.TestCase):
         return {
             "hash": key * 40, "category": "autobrr-ratio",
             "save_path": "/data/downloads/autobrr-ratio",
+            "download_path": "/data/downloads/autobrr-ratio/.incomplete",
+            "content_path": "/data/downloads/autobrr-ratio/" + key * 40 + ".payload",
+            "has_metadata": True,
             "total_size": size, "amount_left": left, "added_on": 946684800,
         }
 
 
 class AdmissionTest(AdmissionFixture):
+    def test_equal_named_copies_stay_charged_at_the_35_gb_boundary(self):
+        self.free_bytes = 100_000_000_000
+        self.ready()
+        self.torrents = [self.torrent(size=16_000_000_000)]
+        name = "2" * 40 + ".payload"
+        for path in (self.ratio / name, self.links / name):
+            with path.open("wb") as stream:
+                stream.truncate(16_000_000_000)
+        status = json.loads(self.run_command("status").stdout)
+        self.assertEqual(status["committed_bytes"], 32_000_000_000)
+        result = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertEqual(json.loads(result.stdout)["reason"], "budget-exhausted")
+        with (self.links / name).open("wb") as stream:
+            stream.truncate(3_000_000_000)
+        result = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertEqual(result.returncode, 0, result.stdout)
+        decision = json.loads(result.stdout)
+        self.assertEqual(decision["committed_bytes"] + decision["reserved_bytes"],
+                         35_000_000_000)
+
+    def test_incomplete_suffix_files_keep_their_charge_until_proven_complete(self):
+        self.free_bytes = 100_000_000_000
+        self.ready()
+        self.torrents = [self.torrent(size=16_000_000_000, left=8_000_000_000)]
+        name = "2" * 40 + ".payload"
+        self.torrents[0]["content_path"] = "/data/downloads/autobrr-ratio/.incomplete/" + name
+        incomplete = self.ratio / ".incomplete"
+        incomplete.mkdir()
+        path = incomplete / (name + ".!qB")
+        with path.open("wb") as stream:
+            stream.truncate(8_000_000_000)
+        result = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertEqual(json.loads(result.stdout)["reason"], "budget-exhausted")
+        path.rename(self.ratio / name)
+        with (self.ratio / name).open("wb") as stream:
+            stream.truncate(16_000_000_000)
+        self.torrents = [self.torrent(size=16_000_000_000)]
+        result = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_padding_keeps_the_full_client_reservation(self):
+        self.free_bytes = 100_000_000_000
+        self.ready()
+        self.torrents = [self.torrent(size=16_000_000_000)]
+        name = "2" * 40 + ".payload"
+        self.files["2" * 40] = [{
+            "index": 0, "name": name, "size": 15_000_000_000,
+            "priority": 1, "progress": 1,
+        }]
+        with (self.ratio / name).open("wb") as stream:
+            stream.truncate(15_000_000_000)
+        result = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["committed_bytes"], 16_000_000_000)
+
+    def test_invalid_or_unavailable_file_metadata_never_frees_budget(self):
+        self.free_bytes = 100_000_000_000
+        self.ready()
+        self.torrents = [self.torrent(size=16_000_000_000)]
+        name = "2" * 40 + ".payload"
+        entry = {"index": 0, "name": name, "size": 16_000_000_000,
+                 "priority": 1, "progress": 1}
+        with (self.ratio / name).open("wb") as stream:
+            stream.truncate(16_000_000_000)
+        for files in (
+            [], [entry, entry], [{**entry, "name": "../escaped"}],
+            [{**entry, "name": "/absolute"}], [{**entry, "name": "a\\b"}],
+            [{**entry, "size": 16_000_000_001}], [{**entry, "priority": "1"}],
+            [{**entry, "progress": float("nan")}],
+            [{**entry, "progress": True}],
+        ):
+            self.files["2" * 40] = files
+            result = self.run_command(
+                "check", {**self.candidate, "size": 16_000_000_000})
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertNotIn("do-not-print-this-password", result.stdout + result.stderr)
+        self.files.clear()
+        self.files_available = False
+        self.assertNotEqual(self.run_command("check", self.candidate).returncode, 0)
+        self.files_available = True
+        self.torrents[0]["download_path"] = "/data/downloads/incomplete"
+        self.assertNotEqual(self.run_command("check", self.candidate).returncode, 0)
+
+    def test_inventory_changes_during_overlap_accounting_reject(self):
+        self.free_bytes = 100_000_000_000
+        self.ready()
+        self.torrents = [self.torrent(size=16_000_000_000)]
+        with (self.ratio / ("2" * 40 + ".payload")).open("wb") as stream:
+            stream.truncate(16_000_000_000)
+        self.inventory_versions = [self.torrents, []]
+        result = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["reason"], "client-inventory-changed")
+        self.assertNotIn("1" * 40,
+                         json.loads(self.run_command("status").stdout)["records"])
+
+    def test_completed_file_length_mismatch_rejects_without_reserving(self):
+        self.free_bytes = 100_000_000_000
+        self.ready()
+        self.torrents = [self.torrent(size=16_000_000_000)]
+        with (self.ratio / ("2" * 40 + ".payload")).open("wb") as stream:
+            stream.truncate(15_000_000_000)
+        result = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["reason"], "invalid-payload-size")
+
+    def test_qbittorrent_53_login_requires_a_session_cookie_with_http_204(self):
+        self.login_status = 204
+        self.ready()
+        self.login_cookie = False
+        result = self.run_command("check", self.candidate)
+        self.assertNotEqual(result.returncode, 0)
+        self.login_cookie = True
+        result = self.run_command("check", self.candidate)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_active_payload_and_its_retained_hardlinks_are_not_double_counted(self):
+        self.free_bytes = 100_000_000_000
+        self.ready()
+        self.torrents = [self.torrent(size=16_000_000_000)]
+        payload = self.ratio / ("2" * 40 + ".payload")
+        with payload.open("wb") as stream:
+            stream.truncate(16_000_000_000)
+        os.link(payload, self.links / "first-retained")
+        os.link(payload, self.downloads.parent / "movies" / "imported")
+        result = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertEqual(result.returncode, 0, result.stdout)
+        decision = json.loads(result.stdout)
+        self.assertEqual(decision["committed_bytes"], 16_000_000_000)
+        self.assertEqual(decision["reserved_bytes"], 16_000_000_000)
+        self.torrents.append(self.torrent(key="1", size=16_000_000_000))
+        with (self.ratio / ("1" * 40 + ".payload")).open("wb") as stream:
+            stream.truncate(16_000_000_000)
+        status = json.loads(self.run_command("status").stdout)
+        self.assertEqual(status["committed_bytes"], 32_000_000_000)
+
+    def test_two_torrent_pilot_counts_all_states_and_retains_missing_history(self):
+        self.free_bytes = 100_000_000_000
+        self.ready()
+        self.torrents = [self.torrent(size=16_000_000_000)]
+        result = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.now = "2040-01-01T12:00:00+00:00"
+        for state in ("downloading", "stoppedDL", "pausedDL", "stoppedUP", "uploading"):
+            self.torrents = [
+                {**self.torrent(key=key, size=16_000_000_000), "state": state}
+                for key in ("1", "2")
+            ]
+            result = self.run_command("check", {**self.candidate, "hash": "3" * 40})
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(json.loads(result.stdout)["reason"],
+                          ("pilot-torrent-limit", "daily-limit"))
+        self.torrents = []
+        self.now = "2040-01-02T12:00:00+00:00"
+        result = self.run_command("check", {**self.candidate, "hash": "3" * 40})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["reason"], "pilot-torrent-limit")
+        records = json.loads(self.run_command("status").stdout)["records"]
+        self.assertEqual(set(records), {"1" * 40, "2" * 40})
+
+    def test_pilot_accepts_exactly_16_decimal_gb_and_rejects_one_byte_above(self):
+        self.free_bytes = 21_000_000_000
+        self.ready()
+        oversized = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_001})
+        self.assertNotEqual(oversized.returncode, 0)
+        self.assertEqual(json.loads(oversized.stdout)["reason"], "release-too-large")
+        admitted = self.run_command(
+            "check", {**self.candidate, "size": 16_000_000_000})
+        self.assertEqual(admitted.returncode, 0, admitted.stdout)
+        self.assertEqual(json.loads(admitted.stdout)["reserved_bytes"], 16_000_000_000)
+
     def test_initialization_and_observation_cannot_authorize_downloads(self):
         result = self.run_command("init")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -142,7 +349,8 @@ class AdmissionTest(AdmissionFixture):
 
     def test_exact_decimal_budget_and_size_boundary_and_duplicate_rejection(self):
         self.ready()
-        self.torrents = [self.torrent()]
+        with (self.links / "retained").open("wb") as stream:
+            stream.truncate(34_000_000_000)
         admitted = self.run_command("check", self.candidate)
         self.assertEqual(admitted.returncode, 0, admitted.stdout)
         self.assertEqual(json.loads(admitted.stdout)["result"], "admit")
@@ -150,7 +358,7 @@ class AdmissionTest(AdmissionFixture):
         self.assertNotEqual(repeated.returncode, 0)
         self.assertIn("duplicate-candidate", repeated.stdout)
         status = json.loads(self.run_command("status").stdout)
-        self.assertEqual(status["committed_bytes"], 25_000_000_000)
+        self.assertEqual(status["committed_bytes"], 35_000_000_000)
         self.assertEqual(status["remaining_bytes"], 1_000_000_000)
 
     def test_unknown_partial_freeleech_other_tracker_and_oversize_reject(self):
@@ -159,7 +367,7 @@ class AdmissionTest(AdmissionFixture):
             ("freeleech", False), ("freeleech_percent", 50),
             ("freeleech_percent", None), ("freeleech_percent", True),
             ("indexer", "other"), ("announce_type", "PROMO"),
-            ("size", 0), ("size", None), ("size", 1_000_000_001),
+            ("size", 0), ("size", None), ("size", 16_000_000_001),
             ("size", True), ("hash", ""),
         ):
             with self.subTest(field=field, value=value):
@@ -169,7 +377,7 @@ class AdmissionTest(AdmissionFixture):
 
     def test_incomplete_paused_commitment_and_one_byte_over_budget_reject(self):
         self.ready()
-        self.torrents = [{**self.torrent(size=24_000_000_001, left=200_000_000),
+        self.torrents = [{**self.torrent(size=34_000_000_001, left=200_000_000),
                           "state": "stoppedDL"}]
         result = self.run_command("check", self.candidate)
         self.assertNotEqual(result.returncode, 0)
@@ -191,7 +399,7 @@ class AdmissionTest(AdmissionFixture):
         self.ready()
         payload = self.ratio / "payload"
         with payload.open("wb") as stream:
-            stream.truncate(24_000_000_001)
+            stream.truncate(34_000_000_001)
         os.link(payload, self.links / "retained")
         payload.unlink()
         result = self.run_command("check", self.candidate)
@@ -199,7 +407,7 @@ class AdmissionTest(AdmissionFixture):
         self.assertIn("budget-exhausted", result.stdout)
         self.assertEqual(
             json.loads(self.run_command("status").stdout)["committed_bytes"],
-            24_000_000_001,
+            34_000_000_001,
         )
 
     def test_external_hardlink_and_symlink_ownership_are_unknown(self):

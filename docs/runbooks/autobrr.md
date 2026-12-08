@@ -1,8 +1,36 @@
 # Guarded autobrr admissions
 
 This optional application belongs to the existing Media Service. It creates no
-Guest and changes no Terraform capacity. It is disabled in role defaults and
-inventory. It cannot guarantee upload credit.
+Guest and changes no Terraform capacity. Role defaults keep it disabled.
+The `media-01` inventory enables its container and private proxy access.
+Neither setting activates admissions. It cannot guarantee upload credit.
+
+## Approved pilot policy
+
+The operator approved a 16,000,000,000-byte maximum release and a two-torrent
+pilot after reviewing TorrentLeech's freeleech and hit-and-run rules.
+The allocation is 40,000,000,000 bytes, with a 35,000,000,000-byte admission
+ceiling and 5,000,000,000 bytes of physical headroom.
+This replaces the original issue's 1 GB release maximum, 30 GB allocation,
+and 25 GB admission ceiling. It does not activate downloads.
+Do not infer freeleech from size. Require verified 100% freeleech metadata.
+
+The guard admits no third torrent while two successful ratio torrents remain
+in the client or durable history. Pending outcomes also block admissions.
+Paused, stopped, incomplete, and completed torrents all occupy the pilot.
+Removing a torrent does not reset the pilot. The one-grab-per-UTC-day rule
+remains, so the two successful pilot grabs must occur on different calendar days.
+Failed or abandoned additions can be resolved through the existing verified
+cancellation procedure. They do not consume a successful pilot slot.
+Reusing a successful pilot allocation requires a separately reviewed cleanup
+and accounting procedure. No reclamation command or automatic cleanup exists.
+
+The operator reports a Registered TorrentLeech account and confirms that autobrr
+automation is permitted. The supplied rules require a tracker-recorded 1:1 ratio
+or 240 hours of actual seeding after full completion. Partial downloads never
+accrue seeding time. This is operator-provided evidence, not an independent
+tracker check or evidence that these torrents have met their obligations.
+Keep effective seed limits unlimited and cleanup manual.
 
 Every command against a Guest or Service in this procedure needs separate
 operator approval. No deployment, tracker enrollment, credential provisioning,
@@ -18,8 +46,9 @@ complete `v1.92.0@sha256:<64 lowercase hexadecimal characters>` image through
 that digest, even for preparation-only runs. Offline validation never resolves
 the digest or installs dependencies.
 
-Set `media_library_autobrr_enabled: true` only after that preparation. Keep the
-setting consistent when applying both the application and backup exporter.
+Set `media_library_autobrr_enabled: true` only after that preparation.
+The inventory records the approved official generic linux/amd64 digest.
+Keep the setting consistent when applying both the application and backup exporter.
 Provision `/etc/media-autobrr/auth.json` outside Git with these keys:
 
 ```json
@@ -41,24 +70,62 @@ Apply the focused application entrypoint described in
 exporter separately through the approved platform procedure before observation.
 The application entrypoint does not run backups or Media retention.
 
-autobrr uses host networking to call the localhost admission webhook without a
-new Guest-facing port. Its configuration binds the UI to `127.0.0.1:7474`.
-The webhook binds to `127.0.0.1:7475` and requires its independent token.
-Neither endpoint has a DNS entry, proxy route, or firewall exception. Do not
-change those bindings. Host networking removes Docker network isolation for
-autobrr's outbound access; it does not authorize another listening endpoint.
+autobrr uses host networking to call the localhost admission webhook.
+The webhook remains at `127.0.0.1:7475` and requires its independent token.
+It has no proxy route or firewall exception.
 
-After approval, use an SSH tunnel through the existing authenticated Guest
-access path:
+The approved private page is `https://autobrr.idios`.
+AdGuard resolves its name to `proxy-01` at `192.168.1.3`.
+Nginx accepts LAN sources `192.168.1.0/24` and Tailscale sources
+`100.64.0.0/10`, denies other sources, and forwards HTTPS request information.
+autobrr keeps built-in login enabled and trusts only that proxy's address.
+The existing local TLS certificate must cover `autobrr.idios` and be trusted
+by the operator's browser. Do not replace TLS material without separate approval.
+
+With `media_library_autobrr_proxy_enabled: true`, the UI binds to
+`192.168.1.6:7474`. The Media Guest's INPUT chain permits only loopback traffic
+and `192.168.1.3/32` to this port, then drops other sources.
+DOCKER-USER does not protect a host-network listener.
+The application playbook applies this firewall before restarting autobrr.
+Host networking removes Docker network isolation for outbound access.
+
+After separate approval for each command, apply from `ansible/` in this order:
+
+```bash
+ansible-playbook playbooks/media-applications.yml --limit media-01
+ansible-playbook playbooks/proxy-nginx.yml --limit proxy-01
+sh ./run-playbook.sh playbooks/adguard-dns.yml --limit adguard-01
+```
+
+The first command can restart changed Media applications.
+The second validates and reloads all shared Nginx routes without ACME issuance.
+The third uses external AdGuard credentials to reconcile managed DNS rewrites.
+It does not install AdGuard, restore files, restart DNS, or change DHCP.
+These commands do not configure the Service backup exporter.
+Deploy that exporter separately before observation.
+Its installer must keep `/usr/local/libexec` traversable with mode `0755`
+because the non-root admission service executes its command there.
+The exporter itself remains mode `0750`, and its backup directory remains
+root-only with mode `0700`.
+
+Open `https://autobrr.idios` and create the first account before tracker enrollment.
+Keep built-in login enabled and use a unique password.
+After approval, verify certificate names and trust, login enforcement, proxy
+source restrictions, and denial of direct UI and webhook access from a LAN client.
+Do not treat a successful page load as proof of all access controls.
+qBittorrent's WebUI remains private.
+
+For SSH-only access, set `media_library_autobrr_proxy_enabled: false` and apply
+the application playbook after approval. This restores the UI's default
+`127.0.0.1:7474` binding and removes the proxy's firewall allowance.
+Remove the DNS record and Nginx route through their approved workflows as well.
+The SSH-only access command is:
 
 ```bash
 ssh -N -L 127.0.0.1:7474:127.0.0.1:7474 debian@192.168.1.6
 ```
 
-Open `http://127.0.0.1:7474` on the operator machine. Create the first account
-before tracker enrollment. Keep built-in login enabled and use a unique
-password. Verify unauthenticated access requires login, and verify both ports
-are unreachable from another LAN client. qBittorrent's WebUI remains private.
+In that mode, open `http://127.0.0.1:7474`.
 
 The role protects autobrr configuration and logs under
 `/srv/media-config/autobrr` with directory mode `0700` and application identity
@@ -85,7 +152,8 @@ authorized release family. Review every setting against
 | Release selection | An explicit narrow title or release-family constraint |
 | Freeleech | Required |
 | Freeleech percent | Exactly `100` |
-| Maximum size | `1,000,000,000` bytes, decimal `1 GB`, not `1 GiB` |
+| Maximum size | `16,000,000,000` bytes, decimal `16 GB`, not `16 GiB` |
+| Pilot limit | Two successful ratio torrents, enforced by the admission guard |
 | Maximum downloads | `1` per local calendar day, not a rolling period |
 | Timezone | `Etc/UTC` by default, matching `media_library_timezone` |
 | Initial action | Only `Test` |
@@ -177,19 +245,31 @@ filesystem. A successful response is not a live health or tracker-compliance
 certificate. The command returns a nonzero status on uncertain input. The
 webhook returns `403` for rejection and `200` only after a durable reservation.
 
-The guard counts full declared sizes of every ratio torrent regardless of
+The guard counts the full declared sizes of every ratio torrent regardless of
 completion, pause, or stop state. It adds outstanding reservations and retained
-logical file sizes under both `autobrr-ratio` and `cross-seeds`. It deduplicates
-filesystem entries only by device and inode. It charges every cross-seed file,
-even a library-origin file. It also retains the full historical commitment of
-an added torrent after that torrent leaves the client. Reconciliation and
-admission decisions record previously unknown ratio torrents in durable history.
+logical file sizes under both `autobrr-ratio` and `cross-seeds`.
+Filesystem entries deduplicate only by device and inode.
 
-This deliberately overcounts client payload also present on disk. It stops
-before 25 GB and can stop well before that ceiling. The 30 GB allocation does
-not authorize use of the remaining Media disk. The guard keeps 5 GB of physical
-free space after remaining download bytes and new reservations. It does not
-reserve capacity against unrelated library downloads on the shared filesystem.
+For completed torrents, the guard obtains authenticated qBittorrent file lists.
+An exact supported final file path, matching logical length, and stable inode
+establish overlap between a full client commitment and retained data.
+The guard credits that inode once, even when it also has known cross-seed or
+library hardlinks. Same-named copies with different inodes receive no credit.
+Two active torrents keep their separate full commitments even if they share data.
+Padding remains included in the full client commitment.
+
+Unknown retained files and library-origin cross-seed files stay charged.
+Incomplete data, temporary suffixes, and unsupported placement receive no overlap
+credit. This can stop admissions before 35 GB until the first torrent completes.
+Client disappearance retains its full historical commitment and never proves
+that retained data was removed.
+Reconciliation and admission decisions durably record previously unknown ratio torrents.
+
+Two completed 16 GB torrents commit 32 GB, below the 35 GB ceiling, when no
+additional retained data consumes the remainder.
+The 40 GB allocation does not authorize use of the remaining Media disk.
+The guard keeps 5 GB of physical free space after remaining download bytes and
+new reservations. It does not reserve capacity against unrelated library downloads.
 Keep disk monitoring active and review competing downloads before activation.
 
 The guard scans the sibling `movies` and `tv` directories to account for known
@@ -200,6 +280,12 @@ misplaced or recategorized ratio torrents. A filesystem scan cannot infer
 ownership of arbitrary links moved outside the managed directories. Never move
 ratio data or its hardlinks outside this layout. A Restore requires an operator
 audit, not just an API request.
+The guard rejects unavailable or malformed file metadata, unapproved download
+paths, conflicting file sizes, and observed inventory changes during accounting.
+It uses directory descriptors to avoid following substituted file-path symlinks.
+Its admission lock does not stop qBittorrent or library imports from writing.
+Repeated observations detect observed changes, not a globally atomic filesystem
+snapshot. Do not move ratio data while admitting another torrent.
 
 One shared `flock` serializes CLI decisions, webhook decisions, and Service
 backup collection. State replacement and its parent directory are fsynced
@@ -207,6 +293,10 @@ before approval. Duplicate checks reject without another reservation. A pending
 addition blocks all new candidates, even across calendar days. There is no
 reservation expiry. A successful client observation records the addition and
 occupies the current day's slot if its completion was delayed.
+
+The pilot limit also blocks later calendar days once two successful additions
+exist in client inventory or durable history. The daily count is an additional
+restriction, not permission to download another torrent every day indefinitely.
 
 If an action failed or was abandoned, disable the filter and admissions. Cancel
 all pending actions and retries, verify the hash is absent from the client,

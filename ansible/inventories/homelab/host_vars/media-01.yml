@@ -1,7 +1,10 @@
 ---
 ansible_user: debian
 media_library_cross_seed_enabled: true
-media_library_autobrr_enabled: false
+media_library_autobrr_enabled: true
+media_library_autobrr_proxy_enabled: true
+# Official generic linux/amd64 manifest verified during approved preparation.
+media_library_autobrr_image: ghcr.io/autobrr/autobrr:v1.92.0@sha256:7d9d81f003c17e543130a8f3c294f37488189fcfc61e01b84a57cbcf69e70f3d
 node_exporter_web_listen_host: 0.0.0.0
 node_exporter_extra_flags:
   - --collector.textfile.directory=/var/lib/node_exporter/textfile_collector

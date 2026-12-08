@@ -1,6 +1,18 @@
 #!/bin/sh
 set -eu
 
+# autobrr uses host networking. Protect its UI before Docker starts.
+iptables -N MEDIA-AUTOBRR-INGRESS 2>/dev/null || true
+iptables -F MEDIA-AUTOBRR-INGRESS
+iptables -C INPUT -j MEDIA-AUTOBRR-INGRESS 2>/dev/null ||
+  iptables -I INPUT 1 -j MEDIA-AUTOBRR-INGRESS
+iptables -A MEDIA-AUTOBRR-INGRESS -i lo -p tcp --dport 7474 -j ACCEPT
+{% if media_library_autobrr_proxy_enabled | default(false) %}
+iptables -A MEDIA-AUTOBRR-INGRESS -p tcp -s {{ media_guest_proxy_address }}/32 -d {{ media_guest_listen_address }}/32 --dport 7474 -j ACCEPT
+{% endif %}
+iptables -A MEDIA-AUTOBRR-INGRESS -p tcp --dport 7474 -j DROP
+iptables -A MEDIA-AUTOBRR-INGRESS -j RETURN
+
 iptables -N DOCKER-USER 2>/dev/null || true
 iptables -N MEDIA-PROXY 2>/dev/null || true
 iptables -F MEDIA-PROXY

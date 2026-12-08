@@ -1,0 +1,10 @@
+---
+- name: Reconcile private DNS on a configured AdGuard Guest
+  hosts: adguard
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Apply only the managed DNS rewrites
+      ansible.builtin.import_role:
+        name: adguard
+        tasks_from: dns

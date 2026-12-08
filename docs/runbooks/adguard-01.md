@@ -129,6 +129,18 @@ This flow does all of these steps:
 
 ### Apply steady-state config on later runs
 
+For managed DNS rewrites only, use the focused entrypoint after approving
+the exact command:
+
+```bash
+sh ./run-playbook.sh playbooks/adguard-dns.yml --limit adguard-01
+```
+
+This command authenticates with the existing external AdGuard credentials and
+reconciles all tracked rewrites, including `autobrr.idios` to `192.168.1.3`.
+It does not install packages, download AdGuard, restore files, restart DNS,
+configure DHCP, or configure backups.
+
 After the host has already been bootstrapped, use the normal site playbook path:
 
 ```bash

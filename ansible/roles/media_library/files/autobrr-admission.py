@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -10,6 +11,7 @@ import hmac
 from http.cookiejar import CookieJar
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -23,14 +25,23 @@ from urllib.request import (
 from zoneinfo import ZoneInfo
 
 
-CEILING = 25_000_000_000
+CEILING = 35_000_000_000
 HEADROOM = 5_000_000_000
-MAXIMUM = 1_000_000_000
+MAXIMUM = 16_000_000_000
+PILOT_LIMIT = 2
 CATEGORY = "autobrr-ratio"
 
 
 class Rejected(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class TorrentCommitment:
+    size: int
+    remaining: int
+    day: str
+    overlap_files: tuple
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -158,18 +169,22 @@ class Admission:
         return result
 
     def inventory(self):
+        cookies = CookieJar()
         opener = build_opener(ProxyHandler({}), NoRedirect(),
-                              HTTPCookieProcessor(CookieJar()))
+                              HTTPCookieProcessor(cookies))
         # Never follow redirects with credentials or print client responses.
-        def request(path, data=None):
+        def request(path, data=None, statuses=(200,)):
             url = self.config["qbittorrent_url"].rstrip("/") + "/api/v2" + path
             with opener.open(Request(url, data=data), timeout=10) as response:
-                require(response.url == url and response.status == 200, "client-error")
-                return response.read(16_000_001)
+                require(response.url == url and response.status in statuses, "client-error")
+                return response.status, response.read(16_000_001)
 
         body = urlencode({k: self.auth[k] for k in ("username", "password")}).encode()
-        require(request("/auth/login", body) == b"Ok.", "client-authentication")
-        raw = request("/torrents/info")
+        status, reply = request("/auth/login", body, statuses=(200, 204))
+        require(((status == 200 and reply == b"Ok.") or (status == 204 and not reply))
+                and any(cookie.name == "SID" and cookie.value for cookie in cookies),
+                "client-authentication")
+        _, raw = request("/torrents/info")
         require(len(raw) <= 16_000_000, "client-error")
         torrents = json.loads(raw, object_pairs_hook=unique_fields)
         require(isinstance(torrents, list), "invalid-inventory")
@@ -195,69 +210,174 @@ class Admission:
             added_on = integer(torrent["added_on"], 1)
             require(added_on <= datetime.now(timezone.utc).timestamp(), "invalid-inventory")
             day = datetime.fromtimestamp(added_on, self.zone).date().isoformat()
-            ratio[key] = (size, remaining, day)
+            require(torrent["has_metadata"] is True, "unknown-torrent-metadata")
+            incomplete_path = ratio_path + "/.incomplete"
+            require(torrent["download_path"] in ("", ratio_path, incomplete_path),
+                    "unknown-payload-ownership")
+            content = torrent["content_path"]
+            require(isinstance(content, str) and "\0" not in content
+                    and "\\" not in content and Path(content).is_absolute()
+                    and str(Path(content)) == content
+                    and ".." not in Path(content).parts
+                    and (content == ratio_path or content.startswith(ratio_path + "/")),
+                    "unknown-payload-ownership")
+            base = incomplete_path if (
+                content == incomplete_path or content.startswith(incomplete_path + "/")
+            ) else ratio_path
+            _, raw_files = request("/torrents/files?" + urlencode({"hash": key}))
+            require(len(raw_files) <= 16_000_000, "client-error")
+            files = json.loads(raw_files, object_pairs_hook=unique_fields)
+            require(isinstance(files, list) and files, "unknown-torrent-metadata")
+            names, indexes, declared = set(), set(), []
+            fully_complete = remaining == 0
+            for entry in files:
+                require(isinstance(entry, dict), "invalid-file-metadata")
+                name = entry["name"]
+                require(isinstance(name, str) and name and not name.startswith("/")
+                        and "\0" not in name and "\\" not in name
+                        and all(part not in ("", ".", "..") for part in name.split("/")),
+                        "invalid-file-metadata")
+                index = integer(entry["index"])
+                length = integer(entry["size"])
+                priority = entry["priority"]
+                progress = entry["progress"]
+                require(name not in names and index not in indexes
+                        and type(priority) is int and priority in (0, 1, 6, 7)
+                        and type(progress) in (int, float)
+                        and math.isfinite(progress) and 0 <= progress <= 1,
+                        "invalid-file-metadata")
+                require((Path(base) / name).is_relative_to(content),
+                        "unknown-payload-ownership")
+                names.add(name)
+                indexes.add(index)
+                declared.append((name, length))
+                fully_complete = fully_complete and priority > 0 and progress == 1
+            # Padding can make the full reservation larger than the exposed files.
+            require(0 < sum(length for _, length in declared) <= size,
+                    "invalid-file-metadata")
+            overlap = tuple(sorted(declared)) if (
+                fully_complete and base == ratio_path
+            ) else ()
+            ratio[key] = TorrentCommitment(size, remaining, day, overlap)
         return ratio
 
-    def retained(self):
-        """Charge all cross-seed data, not an ownership guess after a Restore."""
+    def retained(self, inventory):
+        """Credit only exact, completed API file paths with confirmed inodes."""
         require(self.downloads.is_dir() and not self.downloads.is_symlink(),
                 "filesystem-error")
-        device = self.downloads.stat().st_dev
         protected = ("autobrr-ratio", "cross-seeds")
-        for name in protected:
-            path = self.downloads / name
-            require(path.is_dir() and not path.is_symlink(), "filesystem-error")
+        expected = {}
+        for torrent in inventory.values():
+            for name, length in torrent.overlap_files:
+                path = ("autobrr-ratio", *name.split("/"))
+                require(path not in expected or expected[path] == length,
+                        "ambiguous-payload-ownership")
+                expected[path] = length
         links = Counter()
         charged = {}
+        overlap = set()
+        observed_paths = []
 
-        def visit(directory, account_payload=False):
+        def fingerprint(metadata):
+            return (metadata.st_dev, metadata.st_ino, metadata.st_size,
+                    metadata.st_nlink, metadata.st_mtime_ns, metadata.st_ctime_ns)
+
+        def visit(directory, device, relative=(), account_payload=False):
             with os.scandir(directory) as entries:
                 for entry in entries:
                     meta = entry.stat(follow_symlinks=False)
                     require(meta.st_dev == device, "unknown-payload-ownership")
                     if stat.S_ISDIR(meta.st_mode):
-                        visit(Path(entry.path), account_payload)
+                        fd = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                     dir_fd=directory)
+                        try:
+                            opened = os.fstat(fd)
+                            require((opened.st_dev, opened.st_ino) ==
+                                    (meta.st_dev, meta.st_ino), "filesystem-changed")
+                            visit(fd, device, (*relative, entry.name), account_payload)
+                        finally:
+                            os.close(fd)
                     else:
                         require(stat.S_ISREG(meta.st_mode), "unknown-payload-ownership")
+                        fd = os.open(entry.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                     dir_fd=directory)
+                        try:
+                            require(fingerprint(os.fstat(fd)) == fingerprint(meta),
+                                    "filesystem-changed")
+                        finally:
+                            os.close(fd)
                         key = (meta.st_dev, meta.st_ino)
                         links[key] += 1
-                        if (account_payload
-                                and Path(entry.path).relative_to(self.downloads).parts[0]
-                                in protected):
+                        path = (*relative, entry.name)
+                        if account_payload and path[0] in protected:
+                            require(key not in charged or charged[key] ==
+                                    (meta.st_size, meta.st_nlink), "filesystem-changed")
                             charged[key] = (meta.st_size, meta.st_nlink)
+                        if account_payload and path in expected:
+                            require(meta.st_size == expected[path], "invalid-payload-size")
+                            overlap.add(key)
+                            observed_paths.append((path, fingerprint(meta)))
 
-        visit(self.downloads, account_payload=True)
-        # Library imports already hardlink the download files. Inspect those
-        # known roots for ownership without charging unrelated library payload.
-        for name in ("movies", "tv"):
-            path = self.downloads.parent / name
-            metadata = path.lstat()
-            require(stat.S_ISDIR(metadata.st_mode) and metadata.st_dev == device,
-                    "unknown-payload-ownership")
-            visit(path)
+        root = os.open(self.downloads, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            device = os.fstat(root).st_dev
+            for name in protected:
+                meta = os.stat(name, dir_fd=root, follow_symlinks=False)
+                require(stat.S_ISDIR(meta.st_mode) and meta.st_dev == device,
+                        "filesystem-error")
+            visit(root, device, account_payload=True)
+            # Count known library hardlinks without charging unrelated library data.
+            for name in ("movies", "tv"):
+                fd = os.open(self.downloads.parent / name,
+                             os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    require(os.fstat(fd).st_dev == device, "unknown-payload-ownership")
+                    visit(fd, device)
+                finally:
+                    os.close(fd)
+            # Reopen through directory descriptors, never through a substituted symlink.
+            for path, before in observed_paths:
+                parent = os.dup(root)
+                try:
+                    for part in path[:-1]:
+                        child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                        dir_fd=parent)
+                        os.close(parent)
+                        parent = child
+                    fd = os.open(path[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                 dir_fd=parent)
+                    try:
+                        require(fingerprint(os.fstat(fd)) == before, "filesystem-changed")
+                    finally:
+                        os.close(fd)
+                finally:
+                    os.close(parent)
+        finally:
+            os.close(root)
         require(all(links[key] == count for key, (_, count) in charged.items()),
                 "unknown-hardlink-ownership")
-        # Logical length is conservative for sparse files and preallocation.
-        return sum(size for size, _ in charged.values())
+        # Unmapped, incomplete, transformed, and historical data keep their full charge.
+        return sum(size for key, (size, _) in charged.items() if key not in overlap)
 
     def snapshot(self, state):
         inventory = self.inventory()
-        retained = self.retained()
-        for key, (size, _, day) in inventory.items():
+        retained = self.retained(inventory)
+        require(inventory == self.inventory(), "client-inventory-changed")
+        for key, torrent in inventory.items():
             if key not in state["records"]:
-                state["records"][key] = {"size": size, "day": day, "status": "added"}
+                state["records"][key] = {
+                    "size": torrent.size, "day": torrent.day, "status": "added",
+                }
         for key, record in state["records"].items():
             if key in inventory:
                 require(record["status"] in ("pending", "added")
-                        and record["size"] == inventory[key][0], "inventory-mismatch")
+                        and record["size"] == inventory[key].size, "inventory-mismatch")
                 if record["status"] == "pending":
                     record["status"] = "added"
                     # Charge a delayed addition to the day it was observed.
                     record["day"] = max(record["day"], self.today())
-        # Sum rather than subtract unknown shared payload. This can double charge
-        # materialized data, but cannot free capacity on a mistaken association.
-        committed = retained + sum(size for size, _, _ in inventory.values())
-        remaining = sum(left for _, left, _ in inventory.values())
+        committed = retained + sum(torrent.size for torrent in inventory.values())
+        remaining = sum(torrent.remaining for torrent in inventory.values())
         for record in state["records"].values():
             if record["status"] == "pending":
                 committed += record["size"]
@@ -376,6 +496,10 @@ class Admission:
                             for r in state["records"].values()), "daily-limit")
             require(committed + size <= CEILING, "budget-exhausted")
             require(available - remaining - size >= HEADROOM, "physical-headroom")
+            # Keep the pilot to two successful additions. Client removal and
+            # elapsed time do not prove that retained payload is safe to forget.
+            require(sum(r["status"] == "added" for r in state["records"].values())
+                    < PILOT_LIMIT, "pilot-torrent-limit")
             state["records"][key] = {"size": size, "day": self.today(), "status": "pending"}
             self.save(state, reconciled=True)
             return {"result": "admit", **summary, "reserved_bytes": size}

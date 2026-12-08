@@ -8,7 +8,7 @@ provides the private HTTPS routes:
 - `https://jellyfin.idios` for playback
 - `https://requests.idios` for media requests
 - `https://sonarr.idios`, `https://radarr.idios`, `https://prowlarr.idios`,
-  `https://bazarr.idios`, and
+  `https://bazarr.idios`, `https://autobrr.idios`, and
   `https://qbittorrent.idios` for administration
 
 Terraform assigns VM ID 102, four virtual CPU cores, 12 GiB of RAM, a 32 GiB
@@ -24,7 +24,7 @@ The Guest receives the approved Intel GPU through the
 
 The Docker services bind to the Guest's private address, `192.168.1.6`. AdGuard
 resolves the `.idios` names to the private proxy address, `192.168.1.3`. The
-proxy has no public address in tracked configuration. The five administration
+proxy has no public address in tracked configuration. The administration
 routes accept LAN and Tailscale clients and use each application's own login.
 The Guest firewall allows the proxy to reach published service ports. Seerr has
 a fixed internal address and can reach only the Radarr and Sonarr API ports.
@@ -33,6 +33,9 @@ only `192.168.1.6:8096`. Other direct requests to published service ports are
 dropped. Its systemd unit
 installs these rules before Docker starts. Byparr has no published port and
 shares a dedicated Docker network only with Prowlarr.
+autobrr uses host networking and binds its UI to `192.168.1.6:7474` in approved
+proxy mode. A separate INPUT rule allows only the proxy and loopback to reach
+that port. Its token-authenticated admission webhook stays at `127.0.0.1:7475`.
 
 Do not create public DNS records, router port forwards, or public proxy routes
 for these names. Tailscale clients reach the same private proxy through the
@@ -488,7 +491,8 @@ fails, install the same public local certificate authority used by LAN clients.
 
 ## Guarded freeleech automation
 
-Optional autobrr configuration is disabled by default. Follow
+Role defaults disable autobrr. The `media-01` inventory enables autobrr
+and prepares private access at `https://autobrr.idios` without activating downloads. Follow
 [guarded autobrr admissions](autobrr.md) for digest preparation, private
 administration, Test-only observation, storage reservations, seed-policy
 verification, and Restore reconciliation. Enabling the Docker container never
