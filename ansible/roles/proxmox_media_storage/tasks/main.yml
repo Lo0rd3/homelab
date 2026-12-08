@@ -159,17 +159,25 @@
 
 - name: Validate media storage utilities before destructive operations
   ansible.builtin.command:
-    argv:
-      - /bin/sh
-      - -c
-      - |
-        for utility in wipefs parted partprobe mkfs.ext4 blkid pvesm; do
-          if ! command -v "$utility" >/dev/null 2>&1; then
-            echo "Required media storage utility is not installed: $utility" >&2
-            exit 127
-          fi
-        done
+    argv: "{{ item }}"
+  loop:
+    - [wipefs, --help]
+    - [parted, --help]
+    - [partprobe, --help]
+    - [mkfs.ext4, -V]
+    - [blkid, --help]
+    - [pvesm, help, status]
+    - [pvesm, help, add]
+    - [grep, --help]
   changed_when: false
+  register: proxmox_media_storage_utility_probes
+
+- name: Assert blkid supports the required match-tag option
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: "Media storage requires blkid with --match-tag support."
+    that:
+      - "'--match-tag' in proxmox_media_storage_utility_probes.results[4].stdout"
 
 - name: Erase approved media device signatures
   ansible.builtin.command:

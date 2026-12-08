@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 
 from jinja2 import Environment
+from test_media_guest import role_tasks
 import yaml
 
 
@@ -21,7 +22,7 @@ class MediaServicesTest(unittest.TestCase):
             {"sonarr", "radarr", "prowlarr", "byparr", "bazarr", "qbittorrent"},
         )
         tasks = yaml.safe_load(
-            (ROOT / "roles/media_library/tasks/main.yml").read_text()
+            (ROOT / "roles/media_library/tasks/deploy.yml").read_text()
         )
         deployment = next(
             task["community.docker.docker_compose_v2"]
@@ -79,9 +80,7 @@ class MediaServicesTest(unittest.TestCase):
         self.assertIn('cpus: "1.0"', byparr)
         self.assertIn("      interval: 15s", byparr)
         self.assertIn("      start_period: 4m", byparr)
-        tasks = (
-            ROOT / "roles/media_library/tasks/main.yml"
-        ).read_text()
+        tasks = role_tasks("media_library")
         self.assertIn("    wait_timeout: 360", tasks)
         self.assertNotIn("8191:", compose)
         self.assertIn("networks:\n  default:\n  byparr:", compose)
@@ -181,7 +180,7 @@ class MediaServicesTest(unittest.TestCase):
 
     def test_media_role_deploys_pinned_private_jellyfin_and_seerr_services(self):
         defaults = (ROOT / "roles/media_guest/defaults/main.yml").read_text()
-        tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
+        tasks = role_tasks("media_guest")
         compose = (
             ROOT / "roles/media_guest/templates/compose.yml.j2"
         ).read_text()
@@ -204,7 +203,7 @@ class MediaServicesTest(unittest.TestCase):
         config = (
             ROOT / "roles/media_guest/templates/jellyfin-web-config.json.j2"
         ).read_text()
-        tasks = (ROOT / "roles/media_guest/tasks/main.yml").read_text()
+        tasks = role_tasks("media_guest")
 
         self.assertIn('"name": "Request media"', config)
         self.assertIn('"url": "https://requests.idios"', config)

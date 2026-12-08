@@ -1,0 +1,9 @@
+projects:
+  media-library:
+    services:
+      new-app:
+        image: example.invalid/new-app:1
+        volumes:
+          - /srv/media-config/new-app:/config
+sources: []
+exclusions: {}

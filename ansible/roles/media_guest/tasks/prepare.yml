@@ -1,0 +1,160 @@
+---
+- name: Validate Media Service Guest role inputs
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Media Service inputs must use absolute paths, pinned images, and a private IPv4 listener.
+    that:
+      - media_guest_directories is sequence
+      - media_guest_directories is not string
+      - media_guest_directories | length > 0
+      - media_guest_runtime_secret_file is string
+      - media_guest_runtime_secret_file is match('^/')
+      - item.path is string
+      - item.path is match('^/')
+      - item.mode is string
+      - item.mode is match('^0[0-7]{3}$')
+      - media_guest_compose_path is match('^/')
+      - media_guest_jellyfin_web_config_path is match('^/')
+      - media_guest_listen_address is match('^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)')
+      - media_guest_proxy_address is match('^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)')
+      - media_guest_jellyfin_image is match('^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$')
+      - media_guest_seerr_image is match('^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$')
+      - media_guest_jellyfin_image is not search(':latest$')
+      - media_guest_seerr_image is not search(':latest$')
+      - media_guest_deploy is boolean
+      - media_guest_require_data_mount is boolean
+      - media_guest_render_device is match('^/dev/dri/renderD[0-9]+$')
+      - media_guest_kernel_package is match('^[a-z0-9][a-z0-9+.-]*$')
+      - media_service_docker_subnet == '172.19.0.0/16'
+      - media_service_docker_ip_range == '172.19.128.0/17'
+      - media_service_seerr_ip == '172.19.0.2'
+      - media_service_seerr_api_ports == [7878, 8989]
+  loop: "{{ media_guest_directories }}"
+
+- name: Validate Media Service published ports
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: Published Media Service ports must be valid TCP port numbers.
+    that:
+      - media_guest_published_ports is sequence
+      - media_guest_published_ports is not string
+      - media_guest_published_ports | length > 0
+      - item | int > 0
+      - item | int < 65536
+  loop: "{{ media_guest_published_ports }}"
+
+- name: Install Media Service reverse proxy firewall rules
+  ansible.builtin.template:
+    src: media-proxy-firewall.sh.j2
+    dest: "{{ media_guest_access_script_path }}"
+    owner: root
+    group: root
+    mode: '0750'
+  notify: Restart Media Service reverse proxy firewall
+
+- name: Install Media Service reverse proxy firewall unit
+  ansible.builtin.template:
+    src: media-proxy-firewall.service.j2
+    dest: "/etc/systemd/system/{{ media_guest_access_service_name }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Media Service reverse proxy firewall
+
+- name: Enable Media Service reverse proxy firewall before Docker
+  ansible.builtin.systemd_service:
+    name: "{{ media_guest_access_service_name }}"
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: Require the dedicated Media Service filesystem
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      Mount the dedicated media disk at /srv/media before starting the Media
+      Service.
+    that:
+      - >-
+        not media_guest_require_data_mount
+        or '/srv/media'
+        in (ansible_facts['mounts'] | map(attribute='mount') | list)
+
+- name: Create Media Service runtime directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode }}"
+  loop: "{{ media_guest_directories }}"
+
+- name: Create empty root-only Media Service runtime secret file
+  ansible.builtin.file:
+    path: "{{ media_guest_runtime_secret_file }}"
+    state: touch
+    owner: root
+    group: root
+    mode: '0600'
+    access_time: preserve
+    modification_time: preserve
+
+- name: Ensure render group exists
+  ansible.builtin.group:
+    name: render
+    system: true
+    state: present
+
+- name: Read render group identity
+  ansible.builtin.getent:
+    database: group
+    key: render
+
+- name: Check passed-through render device
+  ansible.builtin.stat:
+    path: "{{ media_guest_render_device }}"
+  register: media_guest_render_device_stat
+
+- name: Require the passed-through render device
+  ansible.builtin.assert:
+    quiet: true
+    fail_msg: >-
+      {{ media_guest_render_device }} is unavailable. Attach and verify the
+      confirmed Proxmox PCI mapping before configuring the Media Service.
+    that:
+      - media_guest_render_device_stat.stat.exists
+      - media_guest_render_device_stat.stat.ischr
+
+- name: Grant render group access to the passed-through device
+  ansible.builtin.file:
+    path: "{{ media_guest_render_device }}"
+    group: render
+    mode: '0660'
+
+- name: Render Jellyfin Web configuration
+  ansible.builtin.template:
+    src: jellyfin-web-config.json.j2
+    dest: "{{ media_guest_jellyfin_web_config_path }}"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Render Media Service Docker Compose definition
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ media_guest_compose_path }}"
+    owner: root
+    group: root
+    mode: '0640'
+
+- name: Validate Media Service Docker Compose definition
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ media_guest_compose_path }}"
+      - config
+      - -q
+  changed_when: false
+  when: media_guest_deploy

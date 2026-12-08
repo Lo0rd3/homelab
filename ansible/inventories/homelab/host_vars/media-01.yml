@@ -23,6 +23,12 @@ backup_source_export_media_excluded_paths:
   - /srv/media
   - /var/lib/media/jellyfin/cache
 
+# Offline Compose coverage checks require a reason for every exclusion.
+backup_source_export_media_exclusion_reasons:
+  /etc/media/secrets.env: External secrets must be supplied separately during a Rebuild.
+  /srv/media: Media files and downloads are replaceable and excluded from the Service backup.
+  /var/lib/media/jellyfin/cache: Jellyfin recreates its cache after a Rebuild.
+
 # The exporter stops both Compose projects before collecting these fixed paths.
 backup_source_export_media_library_compose_path: /opt/compose/media-library/compose.yml
 backup_source_export_media_sources:

@@ -1,0 +1,14 @@
+---
+- name: Start Jellyfin and Seerr
+  community.docker.docker_compose_v2:
+    project_src: "{{ media_guest_compose_path | dirname }}"
+    project_name: media
+    files:
+      - "{{ media_guest_compose_path | basename }}"
+    state: present
+    pull: policy
+    recreate: auto
+    remove_orphans: false
+    wait: true
+    wait_timeout: 180
+  when: media_guest_deploy
