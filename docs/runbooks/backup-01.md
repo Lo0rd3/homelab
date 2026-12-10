@@ -78,22 +78,32 @@ sudo systemctl status homelab-backup.service --no-pager
 sudo journalctl -u homelab-backup.service -n 100 --no-pager
 sudo systemctl list-timers homelab-backup.timer
 sudo cat /var/lib/node_exporter/textfile_collector/homelab_backup.prom
+sudo -u prometheus test -r /var/lib/node_exporter/textfile_collector/homelab_backup.prom
 ```
 
-The runner atomically replaces the textfile after every target result while
+The runner replaces the textfile after every target result while
 retaining success and failure timestamp series for every configured target.
+The timestamp file is `root:root` with mode `0644` so the packaged node exporter,
+which runs as `prometheus`, can read it. Credentials and staging remain root-only.
 Confirm Prometheus can scrape the assigned `backup-01:9100` address and that
 each target label, including `target="media-01"`, is visible in the
 textfile metric with a current success timestamp and no newer failure timestamp.
+A successful systemd result alone does not prove that the deployed runner
+includes `media-01`. Require both timestamp series for that target, a nonzero
+current success timestamp, and the same series in node exporter's `/metrics`
+response. Missing series or an unreadable textfile fail this verification.
 
 The runner reads the root-only B2 credential file as data; it never sources or
 executes it. Run the scheduled job to validate its credential and archive
 contracts. Do not manually `source` that file. Repository inspection is a live
 operation and requires an operator-approved credential handoff outside Git.
 
-Run `restic check` against `b2:<bucket>:homelab/vaultwarden-01` through the
+Run `restic check` against `b2:<bucket>:homelab/vaultwarden-01` and
+`b2:<bucket>:homelab/media-01` through the
 same approved credential handoff. It reads repository data and may take time or
-incur B2 access cost.
+incur B2 access cost. Record the Media Service snapshot identifier and validate
+an isolated restore through the Media Service runbook before claiming recovery
+has been verified.
 
 ## 4. Trust boundary and backup contents
 
@@ -117,6 +127,13 @@ Each source account can provide only its fixed, root-readable service backup:
 - `media-01`: Compose and non-secret settings, declared databases, and request
   history; `/etc/media/secrets.env` and `/srv/media` are excluded
 
+Media collection also excludes the replaceable runtime log directories
+`/var/lib/media/seerr/config/logs` and `/srv/media-config/cross-seed/logs`.
+The exporter prunes them before symlink inspection and copying. Nonexcluded
+symlinks still fail with exit 66. Request history, configuration, databases,
+and admission integration data remain covered. Update the Media Service's
+installed exporter under separate approval before retrying collection.
+
 `monitoring-01` does not provide Prometheus, Grafana, or Alertmanager data as a
 service backup
 application data. Those live data directories remain excluded until a
@@ -132,6 +149,16 @@ before uploading. Each target has an independent B2/Restic repository prefix:
 - `monitoring-01`: `homelab/monitoring-01`
 - `vaultwarden-01`: `homelab/vaultwarden-01`
 - `media-01`: `homelab/media-01`
+
+Payload filenames can contain spaces, brackets, printable Unicode, and shell
+punctuation. The collector treats these names as data, never as commands.
+It rejects absolute paths, empty path components, `.` and `..` path components,
+backslashes, control characters, links, devices, and duplicate archive members.
+The line-based manifest and checksum format do not support backslashes or
+control characters in filenames.
+The complete payload path `-` is also forbidden because `sha256sum` interprets
+it as standard input rather than a file. Nested paths such as `settings/-`
+remain supported.
 
 All targets, including `media-01`, retain 7 daily, 4 weekly, 12 monthly,
 and 2 yearly snapshots.

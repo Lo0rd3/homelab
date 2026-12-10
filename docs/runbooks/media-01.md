@@ -641,6 +641,21 @@ integration credentials stored inside application configuration are included
 in the encrypted Service backup. Supply `/etc/media/secrets.env` separately
 after a Rebuild. Regenerate cross-seed's external integration secrets separately.
 
+The directory exporter prunes these replaceable runtime log directories before
+symlink inspection, traversal, and copying:
+
+- `/var/lib/media/seerr/config/logs`
+- `/srv/media-config/cross-seed/logs`
+
+Seerr and cross-seed recreate these logs and their rotation symlinks. The exporter
+neither follows nor copies excluded symlinks. It still rejects any nonexcluded
+symlink with exit 66, including links in prefix siblings such as `logs-old`.
+Seerr request history, settings, and databases remain covered. Cross-seed
+configuration, databases, and admission integration data remain covered.
+After approval, update the installed exporter through the existing backup-source
+deployment procedure before retrying central collection. This change does not
+require an application image update.
+
 ### Offline application data coverage
 
 From `ansible/`, run the existing repository test entrypoint with Python that

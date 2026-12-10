@@ -4,7 +4,7 @@ from pathlib import Path
 import yaml
 from jinja2 import Environment, StrictUndefined
 
-from media_backup_coverage import check_coverage
+from media_backup_coverage import check_coverage, within
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +12,28 @@ FIXTURES = ROOT / "tests/fixtures/media-backup"
 
 
 class MediaBackupCoverageTest(unittest.TestCase):
+    def test_runtime_log_exclusions_preserve_persistent_media_data(self):
+        variables = yaml.safe_load(
+            (ROOT / "inventories/homelab/host_vars/media-01.yml").read_text()
+        )
+        sources = variables["backup_source_export_media_sources"]
+        exclusions = variables["backup_source_export_media_exclusion_reasons"]
+        expected = {
+            "/var/lib/media/seerr/config": ["settings.json", "db/db.sqlite3",
+                                           "requests.json", "logs-archive/keep.json"],
+            "/srv/media-config/cross-seed": ["config.js", "cross-seed.db",
+                                           "admission.json", "logs-old/keep.json"],
+        }
+        for root, persistent_files in expected.items():
+            source = next(item for item in sources if item["source_path"] == root)
+            self.assertEqual(source["mode"], "directory")
+            self.assertEqual(source["exclude_paths"], [f"{root}/logs"])
+            self.assertTrue(exclusions[f"{root}/logs"].strip())
+            for name in persistent_files:
+                path = f"{root}/{name}"
+                self.assertTrue(within(path, root))
+                self.assertFalse(any(within(path, excluded) for excluded in exclusions))
+
     def test_rendered_media_projects_have_service_backup_coverage(self):
         variables = {}
         for role in ("media_guest", "media_library"):

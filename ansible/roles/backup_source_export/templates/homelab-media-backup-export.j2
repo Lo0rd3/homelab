@@ -104,6 +104,14 @@ export_sqlite_directory() {
   done
 }
 
+# Prune excluded files and directories before inspecting links or copying data.
+# Exact path matching leaves prefix siblings inside the backup selection.
+find_directory_entries() {
+  directory=$1
+  shift
+  find -P "$directory" \( {% for source in backup_source_export_media_sources %}{% for excluded_path in source.exclude_paths %}-path '{{ excluded_path }}' -o {% endfor %}{% endfor %}-false \) -prune -o "$@"
+}
+
 export_directory() {
   source_path=$1
   relative_path=$2
@@ -113,18 +121,11 @@ export_directory() {
     [ "$required" = false ] && return 0
     exit 66
   fi
-  if find -P "$source_path" -type l -print -quit | grep -q .; then
+  if find_directory_entries "$source_path" -type l -print -quit | grep -q .; then
     exit 66
   fi
 
-  find "$source_path" -type f -print | LC_ALL=C sort | while IFS= read -r source_file; do
-    case "$source_file" in
-{% for source in backup_source_export_media_sources %}
-{% for excluded_path in source.exclude_paths %}
-      '{{ excluded_path }}') continue ;;
-{% endfor %}
-{% endfor %}
-    esac
+  find_directory_entries "$source_path" -type f -print | LC_ALL=C sort | while IFS= read -r source_file; do
     suffix=${source_file#"$source_path"/}
     destination="$relative_path/$suffix"
     mkdir -p "$work_dir/$(dirname "$destination")"

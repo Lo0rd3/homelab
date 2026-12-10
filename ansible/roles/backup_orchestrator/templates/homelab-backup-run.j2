@@ -67,7 +67,7 @@ write_metric() {
 {% for target in backup_orchestrator_targets %}
   printf 'homelab_backup_last_failure_timestamp_seconds{target="{{ target.name }}"} %s\n' "${failure_timestamps['{{ target.name }}']}" >> "$tmp"
 {% endfor %}
-  install -o root -g root -m 0600 "$tmp" "$METRIC_FILE"
+  install -o root -g root -m 0644 "$tmp" "$METRIC_FILE"
   rm -f "$tmp"
 }
 
@@ -82,6 +82,15 @@ finish() {
 
 is_safe_path() {
   [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] && [[ $1 != *..* ]] && [[ $1 != *//* ]] && [[ $1 != */./* ]] && [[ $1 != */ ]]
+}
+
+# Payload names are data, not configuration or shell expressions. The line-based
+# manifest cannot represent controls or sha256sum's backslash-escaped names.
+# Reject bare "-" because sha256sum checks stdin instead of that file.
+is_safe_payload_path() {
+  [[ -n $1 && $1 != - && $1 != /* && $1 != */ && $1 != *//* &&
+     $1 != *\\* && $1 != *[[:cntrl:]]* ]] &&
+    [[ /$1/ != */../* && /$1/ != */./* ]]
 }
 
 is_safe_absolute_path() {
@@ -142,19 +151,23 @@ validate_host_pin() {
 }
 
 validate_archive_members() {
-  local archive=$1 member details
+  local archive=$1 member details members
   [ -f "$archive" ] && [ ! -L "$archive" ] || { printf 'invalid archive\n' >&2; return 1; }
   details=$(mktemp "$current_work/.archive-details.XXXXXX")
-  tar -tf "$archive" | while IFS= read -r member; do
+  members=$(mktemp "$current_work/.archive-members.XXXXXX")
+  # Escape controls and backslashes, but leave printable Unicode as filename
+  # data. Debian's C.UTF-8 locale does not require a generated locale package.
+  LC_ALL=C.UTF-8 tar --quoting-style=escape -tf "$archive" | while IFS= read -r member; do
+    [[ $member == . || $member == ./ ]] && continue
     member=${member#./}
     member=${member%/}
-    [ -z "$member" ] && continue
-    is_safe_path "$member" || { printf 'unsafe archive member: %s\n' "$member" >&2; exit 1; }
-  done
+    is_safe_payload_path "$member" || { printf 'unsafe archive member: %s\n' "$member" >&2; exit 1; }
+    printf '%s\n' "$member"
+  done > "$members"
   tar -tvf "$archive" > "$details"
   grep -Ev '^[d-]' "$details" | grep -q . && { printf 'archive contains a non-regular entry\n' >&2; return 1; }
-  LC_ALL=C tar -tf "$archive" | LC_ALL=C sort | uniq -d | grep -q . && { printf 'archive contains duplicate members\n' >&2; return 1; }
-  rm -f "$details"
+  LC_ALL=C sort "$members" | uniq -d | grep -q . && { printf 'archive contains duplicate members\n' >&2; return 1; }
+  rm -f "$details" "$members"
 }
 
 validate_manifest() {
@@ -165,16 +178,16 @@ validate_manifest() {
   [ "$(wc -l < "$manifest")" -eq 5 ] || { printf 'malformed manifest\n' >&2; return 1; }
   grep -Fxq 'format_version=1' "$manifest" && grep -Fxq "target=$target" "$manifest" && grep -Fxq 'checksum_file=checksums.sha256' "$manifest" && grep -Fxq 'files_file=files' "$manifest" && grep -Eq '^created_at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' "$manifest" || { printf 'malformed manifest\n' >&2; return 1; }
   while IFS= read -r path || [ -n "$path" ]; do
-    is_safe_path "$path" && [ -f "$payload/$path" ] || { printf 'unsafe or missing declared file\n' >&2; return 1; }
+    is_safe_payload_path "$path" && [ -f "$payload/$path" ] || { printf 'unsafe or missing declared file\n' >&2; return 1; }
   done < "$files"
   [ -s "$files" ] && [ "$(sort -u "$files" | wc -l)" -eq "$(wc -l < "$files")" ] || { printf 'empty or duplicate file list\n' >&2; return 1; }
   checksum_files=$(mktemp "$current_work/.checksum-files.XXXXXX")
   declared_files=$(mktemp "$current_work/.declared-files.XXXXXX")
   while IFS= read -r line || [ -n "$line" ]; do
-    [[ $line =~ ^([a-fA-F0-9]{64})\ \ ([A-Za-z0-9][A-Za-z0-9._/-]*)$ ]] || { printf 'malformed checksum entry\n' >&2; return 1; }
+    [[ $line =~ ^([a-fA-F0-9]{64})\ \ (.+)$ ]] || { printf 'malformed checksum entry\n' >&2; return 1; }
     hash=${BASH_REMATCH[1]}
     path=${BASH_REMATCH[2]}
-    is_safe_path "$path" && grep -Fxq "$path" "$files" || { printf 'malformed checksum entry\n' >&2; return 1; }
+    is_safe_payload_path "$path" && grep -Fxq -- "$path" "$files" || { printf 'malformed checksum entry\n' >&2; return 1; }
     printf '%s\n' "$path" >> "$checksum_files"
   done < "$checksums"
   [ -s "$checksum_files" ] && [ "$(LC_ALL=C sort -u "$checksum_files" | wc -l)" -eq "$(wc -l < "$checksum_files")" ] || { printf 'duplicate checksum entries\n' >&2; return 1; }
